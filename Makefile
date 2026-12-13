@@ -17,7 +17,7 @@ PYTHON_SERVICES := payment-provider-sim inventory-service notification-service
 # Testcontainers reuse keeps test databases/brokers running between test runs.
 MVN_ENV := MAVEN_OPTS="-Xmx512m" TESTCONTAINERS_REUSE_ENABLE=true
 
-.PHONY: help env-check up-core up-obs load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification test-e2e test-obs fmt lint
+.PHONY: help env-check up-core up-obs load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification test-e2e test-obs test-rules fmt lint
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -60,7 +60,7 @@ mem: ## Show memory and CPU per Faultline container, once
 
 # Service suites run one after another, never in parallel: each starts its own
 # Testcontainers, and running them together would not fit in memory.
-test: test-order test-payment test-provider-sim test-inventory test-notification ## Run every service test suite, one after another (no stack needed)
+test: test-order test-payment test-provider-sim test-inventory test-notification test-rules ## Run every service suite and the alert rule tests, one after another (no stack needed)
 
 test-order: ## order-service: unit, integration and contract tests
 	cd services/order-service && $(MVN_ENV) ./mvnw -B verify
@@ -85,6 +85,12 @@ test-e2e: env-check ## Follow one order through every service, check nothing is 
 
 test-obs: env-check ## Follow one order through traces, logs and metrics; run every dashboard query (run `make up-obs` first)
 	./scripts/smoke-obs.sh
+
+# promtool from the Prometheus image, so its version matches the server's.
+PROMTOOL := docker run --rm --entrypoint promtool -v "$(CURDIR)/infra/prometheus:/etc/prometheus:ro" -w /etc/prometheus prom/prometheus:v3.17.0
+test-rules: ## Check the Prometheus config and alert rules, run their unit tests (no stack needed)
+	$(PROMTOOL) check config prometheus.yml
+	$(PROMTOOL) test rules tests/alerts.test.yml
 
 fmt: ## Format code
 	@for s in $(JAVA_SERVICES); do (cd services/$$s && MAVEN_OPTS="-Xmx512m" ./mvnw -B -q spotless:apply) || exit 1; done

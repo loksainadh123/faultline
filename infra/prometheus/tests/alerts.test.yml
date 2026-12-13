@@ -1,0 +1,269 @@
+# Unit tests for rules/alerts.yml: `make test-rules` (promtool test rules).
+# Series are sampled every 15 s, like the real scrape; "a+bxN" means start at a
+# and add b, N times. promtool compares labels and annotations exactly, so the
+# annotation templates are tested too.
+
+rule_files:
+  - ../rules/alerts.yml
+
+evaluation_interval: 15s
+
+tests:
+  # --- ServiceDown -----------------------------------------------------------
+  - name: a service that stops answering scrapes is down after 30 s
+    interval: 15s
+    input_series:
+      - series: 'up{job="inventory-service", instance="inventory-service:8083"}'
+        values: "1 1 0 0 0 0 0 0"
+      - series: 'up{job="order-service", instance="order-service:8081"}'
+        values: "1 1 1 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 45s # down for 15 s: pending, not firing
+        alertname: ServiceDown
+        exp_alerts: []
+      - eval_time: 60s
+        alertname: ServiceDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              signal: scrape
+              job: inventory-service
+              instance: inventory-service:8083
+            exp_annotations:
+              summary: "inventory-service is down"
+              description: "Prometheus can't scrape inventory-service (inventory-service:8083)."
+
+  - name: a Python service whose consumer died is down
+    interval: 15s
+    input_series:
+      - series: 'consumer_running{job="notification-service", instance="notification-service:8084"}'
+        values: "1 1 0 0 0 0 0 0"
+      - series: 'consumer_running{job="inventory-service", instance="inventory-service:8083"}'
+        values: "1 1 1 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 60s
+        alertname: ServiceDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              signal: consumer
+              job: notification-service
+              instance: notification-service:8084
+            exp_annotations:
+              summary: "notification-service is down"
+              description: "The Kafka consumer of notification-service stopped; no payment events are handled."
+
+  # --- HighErrorRate -----------------------------------------------------------
+  - name: more than 5% HTTP 5xx fires; 1% does not; failing health checks don't count
+    interval: 15s
+    input_series:
+      # order-service: 10 of every 100 requests fail (10%).
+      - series: 'http_server_requests_seconds_count{job="order-service", uri="/orders", status="201"}'
+        values: "0+90x40"
+      - series: 'http_server_requests_seconds_count{job="order-service", uri="/orders", status="500"}'
+        values: "0+10x40"
+      # payment-service: 1 of every 100 (1%), under the threshold.
+      - series: 'http_server_requests_seconds_count{job="payment-service", uri="/payments", status="200"}'
+        values: "0+99x40"
+      - series: 'http_server_requests_seconds_count{job="payment-service", uri="/payments", status="503"}'
+        values: "0+1x40"
+      # inventory-service: real requests succeed; only its health check fails.
+      - series: 'http_server_requests_seconds_count{job="inventory-service", uri="/reservations", status="201"}'
+        values: "0+100x40"
+      - series: 'http_server_requests_seconds_count{job="inventory-service", uri="/health/ready", status="503"}'
+        values: "0+100x40"
+    alert_rule_test:
+      - eval_time: 2m # true since 15 s, for: 2m not yet reached
+        alertname: HighErrorRate
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: HighErrorRate
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              signal: http
+              job: order-service
+            exp_annotations:
+              summary: "order-service: 10% of HTTP requests fail"
+              description: "More than 5% of order-service's HTTP requests returned 5xx over the last 5 minutes."
+
+  - name: more than 5% failed Kafka messages fires, for Java and Python counters alike
+    interval: 15s
+    input_series:
+      # payment-service (Java listener): 20% of attempts throw.
+      - series: 'spring_kafka_listener_seconds_count{job="payment-service", error="none"}'
+        values: "0+80x40"
+      - series: 'spring_kafka_listener_seconds_count{job="payment-service", error="InvalidEventException"}'
+        values: "0+20x40"
+      # inventory-service (Python): 10% fail and are retried.
+      - series: 'consumer_messages_total{job="inventory-service", topic="payments.failed", outcome="success"}'
+        values: "0+90x40"
+      - series: 'consumer_messages_total{job="inventory-service", topic="payments.failed", outcome="error"}'
+        values: "0+10x40"
+      # notification-service (Python): 10% are unreadable and skipped; also failures.
+      - series: 'consumer_messages_total{job="notification-service", topic="payments.failed", outcome="success"}'
+        values: "0+90x40"
+      - series: 'consumer_messages_total{job="notification-service", topic="payments.failed", outcome="invalid"}'
+        values: "0+10x40"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: HighErrorRate
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              signal: kafka
+              job: payment-service
+            exp_annotations:
+              summary: "payment-service: 20% of Kafka messages fail"
+              description: "More than 5% of the Kafka messages payment-service handled failed over the last 5 minutes."
+          - exp_labels:
+              severity: critical
+              signal: kafka
+              job: inventory-service
+            exp_annotations:
+              summary: "inventory-service: 10% of Kafka messages fail"
+              description: "More than 5% of the Kafka messages inventory-service handled failed over the last 5 minutes."
+          - exp_labels:
+              severity: critical
+              signal: kafka
+              job: notification-service
+            exp_annotations:
+              summary: "notification-service: 10% of Kafka messages fail"
+              description: "More than 5% of the Kafka messages notification-service handled failed over the last 5 minutes."
+
+  - name: 5% or fewer failed Kafka messages does not fire
+    interval: 15s
+    input_series:
+      - series: 'spring_kafka_listener_seconds_count{job="payment-service", error="none"}'
+        values: "0+99x40"
+      - series: 'spring_kafka_listener_seconds_count{job="payment-service", error="InvalidEventException"}'
+        values: "0+1x40"
+      - series: 'consumer_messages_total{job="inventory-service", topic="payments.failed", outcome="success"}'
+        values: "0+95x40"
+      - series: 'consumer_messages_total{job="inventory-service", topic="payments.failed", outcome="error"}'
+        values: "0+5x40"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: HighErrorRate
+        exp_alerts: []
+
+  # --- HighLatencyP99 ----------------------------------------------------------
+  - name: p99 above 300 ms for 5 minutes fires; slow health checks don't count
+    interval: 15s
+    input_series:
+      # inventory-service: every request takes between 300 and 500 ms.
+      - series: 'http_server_requests_seconds_bucket{job="inventory-service", uri="/reservations", le="0.1"}'
+        values: "0x40"
+      - series: 'http_server_requests_seconds_bucket{job="inventory-service", uri="/reservations", le="0.3"}'
+        values: "0x40"
+      - series: 'http_server_requests_seconds_bucket{job="inventory-service", uri="/reservations", le="0.5"}'
+        values: "0+10x40"
+      - series: 'http_server_requests_seconds_bucket{job="inventory-service", uri="/reservations", le="+Inf"}'
+        values: "0+10x40"
+      # Its health check is far slower still; if it counted, p99 would read 500ms.
+      - series: 'http_server_requests_seconds_bucket{job="inventory-service", uri="/health/ready", le="0.5"}'
+        values: "0x40"
+      - series: 'http_server_requests_seconds_bucket{job="inventory-service", uri="/health/ready", le="+Inf"}'
+        values: "0+1000x40"
+      # order-service: everything under 100 ms.
+      - series: 'http_server_requests_seconds_bucket{job="order-service", uri="/orders", le="0.1"}'
+        values: "0+10x40"
+      - series: 'http_server_requests_seconds_bucket{job="order-service", uri="/orders", le="0.3"}'
+        values: "0+10x40"
+      - series: 'http_server_requests_seconds_bucket{job="order-service", uri="/orders", le="0.5"}'
+        values: "0+10x40"
+      - series: 'http_server_requests_seconds_bucket{job="order-service", uri="/orders", le="+Inf"}'
+        values: "0+10x40"
+    alert_rule_test:
+      - eval_time: 4m # true since 15 s, for: 5m not yet reached
+        alertname: HighLatencyP99
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: HighLatencyP99
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: inventory-service
+            exp_annotations:
+              # 0.3 + 0.99 x (0.5 - 0.3): linear within the 300-500 ms bucket.
+              summary: "inventory-service: p99 latency 498ms"
+              description: "inventory-service's 99th percentile HTTP latency has been above the 300 ms SLO for 5 minutes."
+
+  # --- ConsumerLagGrowing ------------------------------------------------------
+  - name: lag above 50 and growing fires; steady or small lag does not
+    interval: 15s
+    input_series:
+      # inventory-service falls 10 messages further behind every 15 s.
+      - series: 'redpanda_kafka_consumer_group_lag_sum{redpanda_group="inventory-service", shard=""}'
+        values: "0+10x40"
+      # notification-service: a steady backlog of 100, not growing.
+      - series: 'redpanda_kafka_consumer_group_lag_sum{redpanda_group="notification-service", shard=""}'
+        values: "100x40"
+      # order-service: growing, but still under 50 at 5 minutes.
+      - series: 'redpanda_kafka_consumer_group_lag_sum{redpanda_group="order-service", shard=""}'
+        values: "0+1x40"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ConsumerLagGrowing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: inventory-service
+              redpanda_group: inventory-service
+            exp_annotations:
+              summary: "inventory-service is 200 messages behind and falling further behind"
+              description: "Consumer group inventory-service has more than 50 unconsumed messages, more than 5 minutes ago."
+
+  # --- DLQGrowth ---------------------------------------------------------------
+  - name: a new dead-lettered message fires, and stops 5 minutes later
+    interval: 15s
+    input_series:
+      # One message dead-lettered at 2m30s, none after.
+      - series: 'redpanda_kafka_records_produced_total{redpanda_namespace="kafka", redpanda_topic="payments.dlq"}'
+        values: "0x9 1x40"
+      # Ordinary topics growing must not fire it.
+      - series: 'redpanda_kafka_records_produced_total{redpanda_namespace="kafka", redpanda_topic="orders.created"}'
+        values: "0+50x50"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: DLQGrowth
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: DLQGrowth
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: payment-service
+            exp_annotations:
+              summary: "Messages are being dead-lettered to payments.dlq"
+              description: "payment-service gave up on 1 orders.created message(s) in the last 5 minutes."
+      - eval_time: 9m
+        alertname: DLQGrowth
+        exp_alerts: []
+
+  # --- MemoryNearLimit ---------------------------------------------------------
+  - name: working set above 90% of the limit for 5 minutes fires
+    interval: 15s
+    input_series:
+      - series: 'container_memory_working_set_bytes{job="order-service", instance="order-service:8081"}'
+        values: "380x40"
+      - series: 'container_memory_limit_bytes{job="order-service", instance="order-service:8081"}'
+        values: "400x40"
+      - series: 'container_memory_working_set_bytes{job="payment-service", instance="payment-service:8082"}'
+        values: "300x40"
+      - series: 'container_memory_limit_bytes{job="payment-service", instance="payment-service:8082"}'
+        values: "400x40"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: MemoryNearLimit
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: MemoryNearLimit
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: order-service
+              instance: order-service:8081
+            exp_annotations:
+              summary: "order-service uses 95% of its memory limit"
+              description: "order-service's working set has been above 90% of its container memory limit for 5 minutes; next is an OOM kill."

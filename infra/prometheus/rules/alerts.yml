@@ -1,0 +1,124 @@
+# The six alerts the incident agent receives (via Alertmanager). Each has a
+# `job` label naming the affected service, so alerts group by service, and a
+# unit test in ../tests/alerts.test.yml (`make test-rules`). An alert with two
+# causes has two rules, told apart by the `signal` label.
+#
+# Real traffic only: health checks and scrapes are left out of HTTP rates.
+# (The Java services don't record them at all; inventory-service does.)
+
+groups:
+  - name: faultline
+    rules:
+      # --- Service down: not scrapable, or its Kafka consumer stopped ---------
+      - alert: ServiceDown
+        expr: up == 0
+        # Two missed scrapes, not one: a single timeout during a GC pause or a
+        # busy moment shouldn't page.
+        for: 30s
+        labels:
+          severity: critical
+          signal: scrape
+        annotations:
+          summary: "{{ $labels.job }} is down"
+          description: "Prometheus can't scrape {{ $labels.job }} ({{ $labels.instance }})."
+
+      - alert: ServiceDown
+        # The Python services keep answering HTTP after their consumer task
+        # dies; they report it here and on /health.
+        expr: consumer_running == 0
+        for: 30s
+        labels:
+          severity: critical
+          signal: consumer
+        annotations:
+          summary: "{{ $labels.job }} is down"
+          description: "The Kafka consumer of {{ $labels.job }} stopped; no payment events are handled."
+
+      # --- High error rate: > 5% of requests or messages fail, over 5 min -----
+      - alert: HighErrorRate
+        expr: |
+          sum by (job) (rate(http_server_requests_seconds_count{status=~"5..", uri!~"/health/.*|/actuator/.*|/metrics"}[5m]))
+            / sum by (job) (rate(http_server_requests_seconds_count{uri!~"/health/.*|/actuator/.*|/metrics"}[5m]))
+            > 0.05
+        for: 2m
+        labels:
+          severity: critical
+          signal: http
+        annotations:
+          summary: "{{ $labels.job }}: {{ $value | humanizePercentage }} of HTTP requests fail"
+          description: "More than 5% of {{ $labels.job }}'s HTTP requests returned 5xx over the last 5 minutes."
+
+      - alert: HighErrorRate
+        # Java: listener attempts that threw (retried, then dead-lettered).
+        # Python: messages skipped as invalid or failed and retried.
+        expr: |
+          (
+            sum by (job) (rate(spring_kafka_listener_seconds_count{error!="none"}[5m]))
+              / sum by (job) (rate(spring_kafka_listener_seconds_count[5m]))
+          or
+            sum by (job) (rate(consumer_messages_total{outcome!="success"}[5m]))
+              / sum by (job) (rate(consumer_messages_total[5m]))
+          ) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+          signal: kafka
+        annotations:
+          summary: "{{ $labels.job }}: {{ $value | humanizePercentage }} of Kafka messages fail"
+          description: "More than 5% of the Kafka messages {{ $labels.job }} handled failed over the last 5 minutes."
+
+      # --- Latency: p99 above the 300 ms SLO -------------------------------
+      - alert: HighLatencyP99
+        expr: |
+          histogram_quantile(0.99,
+            sum by (job, le) (rate(http_server_requests_seconds_bucket{uri!~"/health/.*|/actuator/.*|/metrics"}[5m]))
+          ) > 0.3
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }}: p99 latency {{ $value | humanizeDuration }}"
+          description: "{{ $labels.job }}'s 99th percentile HTTP latency has been above the 300 ms SLO for 5 minutes."
+
+      # --- Consumer lag: above 50 and higher than 5 minutes ago -------------
+      - alert: ConsumerLagGrowing
+        # A backlog that is shrinking is recovering on its own; one that keeps
+        # growing means the consumer can't keep up or isn't consuming.
+        # Redpanda labels lag with the consumer group, which is named after the
+        # service: copy it into `job`.
+        expr: |
+          label_replace(
+            sum by (redpanda_group) (redpanda_kafka_consumer_group_lag_sum) > 50
+              and sum by (redpanda_group) (delta(redpanda_kafka_consumer_group_lag_sum[5m])) > 0,
+            "job", "$1", "redpanda_group", "(.*)"
+          )
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }} is {{ $value }} messages behind and falling further behind"
+          description: "Consumer group {{ $labels.redpanda_group }} has more than 50 unconsumed messages, more than 5 minutes ago."
+
+      # --- Dead-letter queue: anything new in payments.dlq -----------------
+      - alert: DLQGrowth
+        # Every dead-lettered message is an order that will never be paid
+        # without someone looking at it.
+        expr: sum(increase(redpanda_kafka_records_produced_total{redpanda_topic="payments.dlq"}[5m])) > 0
+        labels:
+          severity: warning
+          job: payment-service # the only producer to payments.dlq
+        annotations:
+          summary: "Messages are being dead-lettered to payments.dlq"
+          description: "payment-service gave up on {{ $value | printf \"%.0f\" }} orders.created message(s) in the last 5 minutes."
+
+      # --- Memory: working set above 90% of the container limit, 5 min -----
+      - alert: MemoryNearLimit
+        # Working set excludes page cache the kernel can reclaim; above the
+        # limit the container is OOM-killed.
+        expr: container_memory_working_set_bytes / container_memory_limit_bytes > 0.9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }} uses {{ $value | humanizePercentage }} of its memory limit"
+          description: "{{ $labels.job }}'s working set has been above 90% of its container memory limit for 5 minutes; next is an OOM kill."

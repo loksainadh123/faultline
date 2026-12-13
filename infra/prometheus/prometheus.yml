@@ -1,11 +1,15 @@
 # Prometheus pulls metrics from every service directly, so a service that stops
-# answering shows up as up{job="..."} == 0 (the ServiceDown alert in slice 2c).
+# answering shows up as up{job="..."} == 0 (the ServiceDown alert). Alert rules
+# are in rules/, their tests in tests/.
 # Retention (1 day) and exemplar storage are command-line flags, set in
 # docker-compose.yml.
 
 global:
   scrape_interval: 15s
   evaluation_interval: 15s
+
+rule_files:
+  - rules/*.yml
 
 scrape_configs:
   # job = the Compose service name, which is also service.name in traces and
