@@ -159,6 +159,64 @@ services:
     # Time for graceful shutdown (in-flight requests, Kafka consumer) before SIGKILL.
     stop_grace_period: 30s
 
+  payment-service:
+    build: ./services/payment-service
+    image: faultline/payment-service:dev
+    profiles: [core]
+    # More than order-service: Lettuce (Redis) brings Netty and Reactor, and their
+    # extra threads and classes. Measured ~317 MiB after the slice 1b live check.
+    mem_limit: 448m
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/payments
+      SPRING_DATASOURCE_USERNAME: payments_svc
+      SPRING_DATASOURCE_PASSWORD: ${PAYMENTS_DB_PASSWORD:?set it in .env}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:?set it in .env}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+      CLIENTS_PROVIDER_BASE_URL: http://payment-provider-sim:8085
+      # inventory-service arrives in slice 1c; until then reservations fail and
+      # payments wait in the redelivery backoff.
+      CLIENTS_INVENTORY_BASE_URL: http://inventory-service:8083
+      JAVA_TOOL_OPTIONS: -Xmx256m -XX:+UseSerialGC -XX:TieredStopAtLevel=1
+    ports:
+      - "127.0.0.1:8082:8082"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8082/health/ready"]
+      interval: 5s
+      timeout: 3s
+      start_period: 60s
+      retries: 10
+    stop_grace_period: 30s
+
+  # Stands in for an external card processor. Its failure modes are tunable at
+  # runtime (PUT /config), which the fault injector uses in Phase 3.
+  payment-provider-sim:
+    build: ./services/payment-provider-sim
+    image: faultline/payment-provider-sim:dev
+    profiles: [core]
+    mem_limit: 96m
+    environment:
+      SIM_LATENCY_MS: "50"
+      SIM_LATENCY_JITTER_MS: "20"
+      SIM_ERROR_RATE: "0.0"
+      SIM_DECLINE_RATE: "0.02"
+    ports:
+      - "127.0.0.1:8085:8085"
+    healthcheck:
+      # The slim image has no curl; Python is already there.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8085/health/ready', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
 volumes:
   pgdata:
   redpanda-data:

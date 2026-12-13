@@ -9,13 +9,14 @@ CORE := $(COMPOSE) --profile core
 # "*" enables every profile, so down/logs also reach services from later phases.
 ALL := $(COMPOSE) --profile '*'
 SHELL_SCRIPTS := $(wildcard scripts/*.sh infra/*/*.sh infra/*/*/*.sh)
-JAVA_SERVICES := order-service
+JAVA_SERVICES := order-service payment-service
+PYTHON_SERVICES := payment-provider-sim
 
 # Maven runs on the host: cap its heap so a build doesn't squeeze an 8 GB laptop.
 # Testcontainers reuse keeps test databases/brokers running between test runs.
 MVN_ENV := MAVEN_OPTS="-Xmx512m" TESTCONTAINERS_REUSE_ENABLE=true
 
-.PHONY: help env-check up-core down logs mem test test-infra test-order fmt lint
+.PHONY: help env-check up-core down logs mem test test-infra test-order test-payment test-provider-sim fmt lint
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-12s %s\n", $$1, $$2}'
@@ -44,19 +45,27 @@ mem: ## Show memory and CPU per Faultline container, once
 
 # Service suites run one after another, never in parallel: each starts its own
 # Testcontainers, and running them together would not fit in memory.
-test: test-order ## Run every service test suite, one after another (no stack needed)
+test: test-order test-payment test-provider-sim ## Run every service test suite, one after another (no stack needed)
 
 test-order: ## order-service: unit, integration and contract tests
 	cd services/order-service && $(MVN_ENV) ./mvnw -B verify
+
+test-payment: ## payment-service: unit, integration and contract tests
+	cd services/payment-service && $(MVN_ENV) ./mvnw -B verify
+
+test-provider-sim: ## payment-provider-sim: pytest
+	cd services/payment-provider-sim && uv run --locked pytest
 
 test-infra: env-check ## Smoke-test the running core stack (run `make up-core` first)
 	./scripts/smoke-core.sh
 
 fmt: ## Format code
 	@for s in $(JAVA_SERVICES); do (cd services/$$s && MAVEN_OPTS="-Xmx512m" ./mvnw -B -q spotless:apply) || exit 1; done
+	@for s in $(PYTHON_SERVICES); do (cd services/$$s && uv run --locked ruff format . && uv run --locked ruff check --fix .) || exit 1; done
 
-lint: env-check ## Validate Compose, shell scripts and code formatting
+lint: env-check ## Validate Compose and shell scripts, check formatting, ruff and mypy
 	$(ALL) config --quiet
 	@for f in $(SHELL_SCRIPTS); do bash -n "$$f" || exit 1; done
 	@for s in $(JAVA_SERVICES); do (cd services/$$s && MAVEN_OPTS="-Xmx512m" ./mvnw -B -q spotless:check) || exit 1; done
+	@for s in $(PYTHON_SERVICES); do (cd services/$$s && uv run --locked ruff format --check . && uv run --locked ruff check . && uv run --locked mypy src tests) || exit 1; done
 	@echo "lint ok"

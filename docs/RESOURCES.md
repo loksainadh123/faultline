@@ -33,6 +33,9 @@ running, which is the number that matters.
 | Container | `mem_limit` | Measured (idle) | Notes |
 |---|---|---|---|
 | order-service | 384 MiB | 234–242 MiB | Slice 1a, 2026-12-13: 3 samples about 10 s apart, after a few requests. `-Xmx256m`, SerialGC, C1 only; started in 1.6 s |
+| payment-service | 448 MiB | 286 MiB just after start; 317 MiB after the live check | Slice 1b, 2026-12-13, one `docker stats` sample each. Same JVM flags; more than order-service because Lettuce (Redis) adds Netty and Reactor (50 threads vs 36). At 384 MiB it ran at 83% of its limit, so the limit was raised |
+| payment-provider-sim | 96 MiB | 33–34 MiB | Slice 1b, 2026-12-13: one sample standalone, one in the stack. uvicorn, one worker |
+| postgres / redpanda / redis | unchanged | 42 / 145 / 6.5 MiB | Same sample as payment-service, with all six containers running |
 
 The full Phase 1 table, measured with the load generator running, replaces
 this section at the end of the phase.
