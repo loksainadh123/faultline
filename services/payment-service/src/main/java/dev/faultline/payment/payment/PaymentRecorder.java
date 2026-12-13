@@ -4,6 +4,7 @@ import dev.faultline.payment.events.EventEnvelope;
 import dev.faultline.payment.events.PaymentFailedPayload;
 import dev.faultline.payment.events.PaymentSucceededPayload;
 import dev.faultline.payment.outbox.OutboxRepository;
+import dev.faultline.payment.trace.CurrentTrace;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,20 +22,29 @@ public class PaymentRecorder {
     private final PaymentRepository payments;
     private final OutboxRepository outbox;
     private final JsonMapper json;
+    private final CurrentTrace currentTrace;
 
-    public PaymentRecorder(PaymentRepository payments, OutboxRepository outbox, JsonMapper json) {
+    public PaymentRecorder(
+            PaymentRepository payments,
+            OutboxRepository outbox,
+            JsonMapper json,
+            CurrentTrace currentTrace) {
         this.payments = payments;
         this.outbox = outbox;
         this.json = json;
+        this.currentTrace = currentTrace;
     }
 
-    /** Returns false, and writes nothing, if the order already has a payment. */
+    /**
+     * Returns false, and writes nothing, if the order already has a payment. The event joins the
+     * current trace, and the outbox row stores it so the relay continues that trace.
+     */
     @Transactional
-    public boolean record(Payment payment, String traceId) {
+    public boolean record(Payment payment) {
         if (!payments.insertIfAbsent(payment)) {
             return false;
         }
-        EventEnvelope<?> event = toEvent(payment, traceId);
+        EventEnvelope<?> event = toEvent(payment, currentTrace.traceId());
         String topic =
                 payment.status() == PaymentStatus.SUCCEEDED
                         ? PaymentSucceededPayload.TOPIC
@@ -44,6 +54,7 @@ public class PaymentRecorder {
                 topic,
                 payment.orderId().toString(),
                 json.writeValueAsString(event),
+                currentTrace.propagationHeaders(),
                 payment.createdAt());
         return true;
     }

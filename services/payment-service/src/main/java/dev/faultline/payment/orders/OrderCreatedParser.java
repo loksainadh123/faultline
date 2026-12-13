@@ -1,6 +1,5 @@
 package dev.faultline.payment.orders;
 
-import dev.faultline.payment.trace.TraceIds;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -54,11 +53,8 @@ public class OrderCreatedParser {
         if (!CURRENCY.matcher(currency).matches()) {
             throw new InvalidEventException("invalid currency: " + currency);
         }
-        // A missing or malformed trace ID must not lose the payment: start a new trace instead.
-        String traceId = root.path("trace_id").asString(null);
         return new OrderCreated(
                 uuid(root, "event_id"),
-                TraceIds.isValid(traceId) ? traceId : TraceIds.newTraceId(),
                 uuid(payload, "order_id"),
                 totalCents,
                 currency,

@@ -23,6 +23,7 @@
         <wiremock.version>3.13.2</wiremock.version>
         <json-schema-validator.version>3.0.9</json-schema-validator.version>
         <spotless.version>3.12.0</spotless.version>
+        <datasource-micrometer.version>2.3.1</datasource-micrometer.version>
     </properties>
 
 
@@ -60,6 +61,22 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
+        <!-- Traces: Micrometer Tracing with the OpenTelemetry bridge, exported over OTLP. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-opentelemetry</artifactId>
+        </dependency>
+        <!-- Metrics: pulled by Prometheus from /actuator/prometheus. -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
+        <!-- A span per JDBC query, so a slow database is visible inside a trace. -->
+        <dependency>
+            <groupId>net.ttddyy.observation</groupId>
+            <artifactId>datasource-micrometer-spring-boot</artifactId>
+            <version>${datasource-micrometer.version}</version>
+        </dependency>
         <!-- Resilience4j: the Boot module binds resilience4j.* properties to registries;
              the circuit breaker and retry modules are the actual mechanisms. -->
         <dependency>
@@ -81,6 +98,12 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webmvc-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- @AutoConfigureTracing: tests run with real tracing, as in production. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-opentelemetry-test</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>

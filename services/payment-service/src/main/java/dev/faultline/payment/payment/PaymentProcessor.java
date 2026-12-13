@@ -111,7 +111,7 @@ public class PaymentProcessor {
     }
 
     private void save(Payment payment, OrderCreated order) {
-        if (recorder.record(payment, order.traceId())) {
+        if (recorder.record(payment)) {
             log.info(
                     "payment for order {} {}{}",
                     order.orderId(),

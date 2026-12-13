@@ -79,7 +79,7 @@ class PaymentProcessorTest extends IntegrationTest {
         UUID orderId = UUID.randomUUID();
         doThrow(new DataAccessResourceFailureException("simulated"))
                 .when(outboxRepository)
-                .add(any(), any(), eq(orderId.toString()), any(), any());
+                .add(any(), any(), eq(orderId.toString()), any(), any(), any());
 
         assertThatThrownBy(() -> processor.process(TestOrders.order(orderId)))
                 .isInstanceOf(DataAccessResourceFailureException.class);
@@ -220,7 +220,7 @@ class PaymentProcessorTest extends IntegrationTest {
     @Test
     void aTimeoutLeavesThePaymentOpenForRedelivery() {
         UUID orderId = UUID.randomUUID();
-        // Longer than the 500 ms read timeout used in tests.
+        // Longer than the 1 s read timeout used in tests.
         WIREMOCK.stubFor(
                 post("/charges").willReturn(aResponse().withStatus(200).withFixedDelay(1500)));
 

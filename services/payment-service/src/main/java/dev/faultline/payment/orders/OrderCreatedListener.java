@@ -1,9 +1,7 @@
 package dev.faultline.payment.orders;
 
 import dev.faultline.payment.payment.PaymentProcessor;
-import dev.faultline.payment.trace.TraceIds;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.slf4j.MDC;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
@@ -26,12 +24,8 @@ public class OrderCreatedListener {
 
     @KafkaListener(topics = "orders.created")
     public void onOrderCreated(ConsumerRecord<String, String> record) {
-        OrderCreated order = parser.parse(record.value());
-        MDC.put(TraceIds.MDC_KEY, order.traceId());
-        try {
-            processor.process(order);
-        } finally {
-            MDC.remove(TraceIds.MDC_KEY);
-        }
+        // Spring Kafka's listener observation has already continued the order's trace from the
+        // record's traceparent header, so logs, HTTP calls and the payment event all join it.
+        processor.process(parser.parse(record.value()));
     }
 }

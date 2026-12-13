@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.faultline.payment.support.Contracts;
-import dev.faultline.payment.trace.TraceIds;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -31,7 +30,6 @@ class OrderCreatedParserTest {
                 .isEqualTo(UUID.fromString("5f1c2a9e-8b7d-4c3e-9a1f-2b3c4d5e6f70"));
         assertThat(order.orderId())
                 .isEqualTo(UUID.fromString("0b6f3e2a-1c4d-4e5f-8a9b-0c1d2e3f4a5b"));
-        assertThat(order.traceId()).isEqualTo("4bf92f3577b34da6a3ce929d0e0e4736");
         assertThat(order.totalCents()).isEqualTo(5497);
         assertThat(order.currency()).isEqualTo("USD");
         assertThat(order.items())
@@ -47,12 +45,11 @@ class OrderCreatedParserTest {
     }
 
     @Test
-    void replacesAnInvalidTraceIdInsteadOfRejectingThePayment() {
+    void anInvalidTraceIdDoesNotRejectThePayment() {
+        // The trace comes from the record's header; a bad body field must not lose a payment.
         String badTrace = example.replace("4bf92f3577b34da6a3ce929d0e0e4736", "not-a-trace");
 
-        String traceId = parser.parse(badTrace).traceId();
-
-        assertThat(TraceIds.isValid(traceId)).isTrue();
+        assertThat(parser.parse(badTrace).totalCents()).isEqualTo(5497);
     }
 
     @ParameterizedTest

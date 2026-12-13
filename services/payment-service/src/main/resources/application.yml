@@ -34,6 +34,8 @@ spring:
     listener:
       # Commit each record's offset only after it was processed (at-least-once).
       ack-mode: record
+      # A consumer span per record, continuing the producer's trace from its headers.
+      observation-enabled: true
   jackson:
     property-naming-strategy: SNAKE_CASE
 
@@ -45,7 +47,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,prometheus
   endpoint:
     health:
       probes:
@@ -59,6 +61,46 @@ management:
         readiness:
           include: readinessState,db,redis
           additional-path: server:/health/ready
+
+  # Traces go to the OpenTelemetry Collector over OTLP. Export is off unless the obs
+  # profile runs (make up-obs sets TRACES_EXPORT_ENABLED); trace IDs are still
+  # created and propagated, so logs and events correlate either way.
+  tracing:
+    sampling:
+      probability: 1.0
+    export:
+      otlp:
+        enabled: ${TRACES_EXPORT_ENABLED:false}
+    mdc:
+      # Same field names as the Python services' logs.
+      trace-id-key: trace_id
+      span-id-key: span_id
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
+  # Metrics are pulled by Prometheus from /actuator/prometheus, not pushed.
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  observations:
+    enable:
+      # One observation per relay poll would be a trace every 500 ms with nothing in it.
+      "[tasks.scheduled]": false
+  metrics:
+    distribution:
+      # Fixed buckets around the 300 ms p99 SLO instead of ~70 default ones per series.
+      # Client calls get the same buckets, so a slow provider shows in the histogram.
+      slo:
+        http.server.requests: 10ms,25ms,50ms,100ms,200ms,300ms,500ms,1s,2s,5s
+        http.client.requests: 10ms,25ms,50ms,100ms,200ms,300ms,500ms,1s,2s,5s
+
+# Only query spans: connection and result-set spans add noise, and Hikari's own
+# metrics already show time spent waiting for a connection.
+jdbc:
+  includes: QUERY
 
 logging:
   structured:

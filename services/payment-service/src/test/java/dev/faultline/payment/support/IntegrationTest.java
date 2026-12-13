@@ -23,8 +23,11 @@ import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfigureMetrics;
+import org.springframework.boot.micrometer.tracing.test.autoconfigure.AutoConfigureTracing;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -45,7 +48,14 @@ import org.testcontainers.utility.DockerImageName;
  * <p>The containers and WireMock are started once per JVM and every test class shares one Spring
  * context. Tests never assume empty state: each works with its own new order IDs, and WireMock
  * request checks always filter by order ID.
+ *
+ * <p>Tracing and metrics are switched on as in production (Spring Boot leaves them off in tests by
+ * default); only the OTLP export stays off, because no collector runs in tests. The annotations
+ * live here, not on subclasses, so all test classes still share one context.
  */
+@AutoConfigureTracing
+@AutoConfigureMetrics
+@AutoConfigureMockMvc
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.MOCK,
         properties = {
@@ -56,9 +66,11 @@ import org.testcontainers.utility.DockerImageName;
             // keeps them from leaking into this run's tests.
             "spring.kafka.consumer.group-id=payment-service-test-${random.uuid}",
             "spring.kafka.consumer.auto-offset-reset=latest",
-            // Small numbers so the tests run in seconds instead of minutes.
-            "clients.provider.read-timeout=500ms",
-            "clients.inventory.read-timeout=500ms",
+            // Small numbers so the tests run in seconds instead of minutes. The read timeout keeps
+            // headroom: a cold first call measured 85-98 ms alone but passed 500 ms once while the
+            // JVM, three containers and the stack competed for CPU.
+            "clients.provider.read-timeout=1s",
+            "clients.inventory.read-timeout=1s",
             "resilience4j.retry.instances.provider.wait-duration=10ms",
             "resilience4j.circuitbreaker.instances.provider.sliding-window-size=4",
             "resilience4j.circuitbreaker.instances.provider.minimum-number-of-calls=4",

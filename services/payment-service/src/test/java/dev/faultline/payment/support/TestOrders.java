@@ -18,7 +18,6 @@ public final class TestOrders {
     public static OrderCreated order(UUID orderId) {
         return new OrderCreated(
                 UUID.randomUUID(),
-                "4bf92f3577b34da6a3ce929d0e0e4736",
                 orderId,
                 TOTAL_CENTS,
                 "USD",

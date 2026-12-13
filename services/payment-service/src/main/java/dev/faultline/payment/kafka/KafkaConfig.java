@@ -27,11 +27,16 @@ public class KafkaConfig {
 
     /**
      * Keys and values are strings: the outbox already holds the serialized JSON. Declared
-     * explicitly because Spring Boot's default is a {@code KafkaTemplate<?, ?>}.
+     * explicitly because Spring Boot's default is a {@code KafkaTemplate<?, ?>}. Being our own
+     * bean, it doesn't get Boot's {@code spring.kafka.template.observation-enabled}, so observation
+     * is switched on here: payment events and dead-lettered messages carry the trace in a {@code
+     * traceparent} header.
      */
     @Bean
     KafkaTemplate<String, String> kafkaTemplate(ProducerFactory<String, String> producerFactory) {
-        return new KafkaTemplate<>(producerFactory);
+        KafkaTemplate<String, String> template = new KafkaTemplate<>(producerFactory);
+        template.setObservationEnabled(true);
+        return template;
     }
 
     /**
