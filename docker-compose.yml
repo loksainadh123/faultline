@@ -7,6 +7,12 @@
 
 name: faultline
 
+# Merged into each instrumented service's environment. Spans are exported only while the obs
+# profile runs (`make up-obs` sets TRACES_EXPORT_ENABLED=true); trace IDs are logged always.
+x-tracing-env: &tracing-env
+  TRACES_EXPORT_ENABLED: ${TRACES_EXPORT_ENABLED:-false}
+  OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
+
 services:
   postgres:
     # Official Postgres 17 image with the pgvector extension preinstalled.
@@ -140,6 +146,7 @@ services:
       redpanda:
         condition: service_healthy
     environment:
+      <<: *tracing-env
       SPRING_PROFILES_ACTIVE: dev
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/orders
       SPRING_DATASOURCE_USERNAME: orders_svc
@@ -174,6 +181,7 @@ services:
       redpanda:
         condition: service_healthy
     environment:
+      <<: *tracing-env
       SPRING_PROFILES_ACTIVE: dev
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/payments
       SPRING_DATASOURCE_USERNAME: payments_svc
@@ -226,6 +234,7 @@ services:
       redpanda:
         condition: service_healthy
     environment:
+      <<: *tracing-env
       DB_HOST: postgres
       DB_NAME: inventory
       DB_USER: inventory_svc
@@ -252,6 +261,7 @@ services:
       redpanda:
         condition: service_healthy
     environment:
+      <<: *tracing-env
       DB_HOST: postgres
       DB_NAME: notifications
       DB_USER: notifications_svc
