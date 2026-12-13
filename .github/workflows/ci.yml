@@ -101,25 +101,39 @@ jobs:
           docker run --rm -v "$PWD":/repo:ro ghcr.io/gitleaks/gitleaks:v8.30.1
           git --redact --verbose --exit-code 1 /repo
 
-  # Builds the service images and runs the whole core stack on the runner.
-  smoke-core:
+  # promtool checks the Prometheus config and runs the alert rules' unit tests;
+  # no stack needed.
+  alert-rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: make test-rules
+
+  # Builds the service images and runs the core stack plus observability on the
+  # runner, then checks it end to end: telemetry, alert delivery, deploy log.
+  smoke-stack:
     needs: lint
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - run: cp .env.example .env
-      - run: make up-core
+      - run: make up-obs
       # test-infra and test-e2e, not test: `make test` runs the service suites, which have
       # their own jobs.
       - run: make test-infra
-      # Some load first, so the end-to-end check also proves no order gets stuck.
+      # Some load first, so the end-to-end check also proves no order gets stuck
+      # and the dashboards have data to query.
       - run: make load DURATION=20s
       - run: make test-e2e
+      - run: make test-obs
+      - run: make test-alerts
+      - run: make test-deploy
       - run: make mem
         if: always()
       - name: Container logs on failure
         if: failure()
-        run: docker compose --profile core logs --no-color
+        run: docker compose --profile core --profile obs logs --no-color
       - run: make down
         if: always()
