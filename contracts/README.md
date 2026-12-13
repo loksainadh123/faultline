@@ -44,8 +44,8 @@ Every event has the same top-level fields; the event-specific data sits in
 
 Kafka carries facts; two calls need an answer right away and use HTTP.
 
-**payment-service → inventory-service: `POST /reservations`** (implemented in
-slice 1c; payment-service tests use WireMock)
+**payment-service → inventory-service: `POST /reservations`** (payment-service
+tests use WireMock; inventory-service tests the real endpoint)
 
 ```json
 {"order_id": "<uuid>", "items": [{"sku": "SKU-0001", "quantity": 2}]}
@@ -54,8 +54,9 @@ slice 1c; payment-service tests use WireMock)
 | Answer | Meaning for payment-service |
 |---|---|
 | `201` or `200` | Reserved (`200`: this order was already reserved; the call is idempotent per `order_id`) |
-| `409` | Out of stock: payment fails with `OUT_OF_STOCK`, no charge |
-| `5xx`, `429`, timeout | Transient: the event is redelivered with backoff |
+| `409` | Out of stock (`out_of_stock`), or the order's reservation was already released (`reservation_released`): payment fails with `OUT_OF_STOCK`, no charge |
+| `422` | Invalid request or unknown SKU |
+| `5xx`, `429`, timeout | Transient: the event is redelivered with backoff (`503` also when stock rows kept changing under optimistic locking) |
 | other `4xx` | Our request is wrong: dead-lettered |
 
 **payment-service → payment provider: `POST /charges`** with an
