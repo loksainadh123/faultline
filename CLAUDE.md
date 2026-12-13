@@ -19,7 +19,9 @@ interview. **Correctness, clarity and the owner's understanding beat speed.**
   Record significant decisions as ADRs in `docs/adr/` (one page each).
 - **Ask before adding any dependency** not already approved, and say why.
   Approved so far: the stack named in the spec, `uv`, Maven wrapper (`./mvnw`),
-  gitleaks (CI).
+  gitleaks (CI), Flyway, WireMock (tests), networknt json-schema-validator
+  (tests), uvicorn, aiokafka, psycopg 3 + psycopg-pool, httpx (tests),
+  jsonschema (tests).
 - No features outside the spec without asking. Never skip tests silently. On
   failure, show the real error and fix the root cause.
 - **Never invent numbers.** Benchmarks, eval results, memory figures and README
@@ -45,8 +47,11 @@ interview. **Correctness, clarity and the owner's understanding beat speed.**
 
 ## Code standards
 
-- Java 21 + Spring Boot 3 (order, payment); Python 3.12 + FastAPI via `uv`;
-  TypeScript + React (Vite) for the console.
+- Java 21 + Spring Boot 4.2 (order, payment; 3.x is out of support, ADR 0004);
+  Python 3.12 + FastAPI via `uv`; TypeScript + React (Vite) for the console.
+- Data access: plain SQL (`JdbcClient` + Flyway in Java, psycopg in Python), no
+  ORM. Money is integer cents. Events follow `contracts/` (key = `order_id`).
+- Every consumer is idempotent: delivery is at-least-once (outbox, ADR 0003).
 - Small modules, clear names, type hints everywhere in Python, no dead code, no
   TODO without an issue. Comment *why*, not *what*.
 - Tests: JUnit 5 + Mockito + Testcontainers; pytest + pytest-asyncio; contract

@@ -28,6 +28,15 @@ memory 5228404736 bytes (~4.9 GiB). The stack was idle after `make test`, sample
 Idle numbers say little about load. Phase 1 re-measures with the load generator
 running, which is the number that matters.
 
+## Phase 1: `core` profile (in progress, measured per slice)
+
+| Container | `mem_limit` | Measured (idle) | Notes |
+|---|---|---|---|
+| order-service | 384 MiB | 234–242 MiB | Slice 1a, 2026-12-13: 3 samples about 10 s apart, after a few requests. `-Xmx256m`, SerialGC, C1 only; started in 1.6 s |
+
+The full Phase 1 table, measured with the load generator running, replaces
+this section at the end of the phase.
+
 ## Planned budget for later phases (not measured yet)
 
 These are planning limits, replaced by measurements as each phase lands.
