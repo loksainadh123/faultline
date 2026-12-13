@@ -6,14 +6,20 @@ handling is idempotent (see reservations.commit / release), so a redelivery is h
 
 import asyncio
 import logging
+import time
 
 from aiokafka import AIOKafkaConsumer, TopicPartition
 from aiokafka.structs import ConsumerRecord
+from opentelemetry import trace
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.trace import StatusCode
 from psycopg_pool import AsyncConnectionPool
 
 from inventory_service import reservations
 from inventory_service.config import Settings
 from inventory_service.events import InvalidEventError, parse_payment_event
+from inventory_service.metrics import MESSAGE_SECONDS, MESSAGES
+from inventory_service.telemetry import consumer_span
 
 log = logging.getLogger(__name__)
 
@@ -32,7 +38,9 @@ def create_consumer(settings: Settings) -> AIOKafkaConsumer:
     )
 
 
-async def run(consumer: AIOKafkaConsumer, pool: AsyncConnectionPool) -> None:
+async def run(
+    consumer: AIOKafkaConsumer, pool: AsyncConnectionPool, tracing: TracerProvider
+) -> None:
     """Runs until cancelled. The consumer must already be started.
 
     If it ends any other way, the error is logged and the health endpoints report DOWN:
@@ -40,7 +48,7 @@ async def run(consumer: AIOKafkaConsumer, pool: AsyncConnectionPool) -> None:
     processes nothing.
     """
     try:
-        await _consume(consumer, pool)
+        await _consume(consumer, pool, tracing)
     except asyncio.CancelledError:
         raise
     except Exception:
@@ -48,9 +56,16 @@ async def run(consumer: AIOKafkaConsumer, pool: AsyncConnectionPool) -> None:
         raise
 
 
-async def _consume(consumer: AIOKafkaConsumer, pool: AsyncConnectionPool) -> None:
+async def _consume(
+    consumer: AIOKafkaConsumer, pool: AsyncConnectionPool, tracing: TracerProvider
+) -> None:
     async for record in consumer:
-        await _handle_with_retry(record, pool)
+        # One span per message, continuing payment-service's trace; log lines and SQL queries
+        # made while handling it belong to that trace.
+        with consumer_span(tracing, record):
+            start = time.perf_counter()
+            await _handle_with_retry(record, pool)
+            MESSAGE_SECONDS.labels(record.topic).observe(time.perf_counter() - start)
         await consumer.commit({TopicPartition(record.topic, record.partition): record.offset + 1})
 
 
@@ -59,17 +74,23 @@ async def _handle_with_retry(record: ConsumerRecord, pool: AsyncConnectionPool) 
     is retried until it succeeds: skipping a PaymentFailed would leak reserved stock."""
     delay = _RETRY_INITIAL_S
     attempt = 1
+    span = trace.get_current_span()
     while True:
         try:
             await handle(record.value, pool)
+            MESSAGES.labels(record.topic, "success").inc()
             return
         except InvalidEventError as e:
+            MESSAGES.labels(record.topic, "invalid").inc()
+            span.set_status(StatusCode.ERROR, "unreadable message skipped")
             log.error(
                 "skipping unreadable message",
                 extra=_coordinates(record) | {"error": str(e)},
             )
             return
         except Exception as e:
+            MESSAGES.labels(record.topic, "error").inc()
+            span.record_exception(e)
             log.warning(
                 "processing failed, will retry",
                 extra=_coordinates(record) | {"attempt": attempt, "error": repr(e)},
@@ -82,8 +103,6 @@ async def _handle_with_retry(record: ConsumerRecord, pool: AsyncConnectionPool) 
 async def handle(value: bytes | None, pool: AsyncConnectionPool) -> None:
     outcome = parse_payment_event(value)
     context = {"order_id": str(outcome.order_id), "event_id": str(outcome.event_id)}
-    if outcome.trace_id:
-        context["trace_id"] = outcome.trace_id
     if outcome.succeeded:
         changed = await reservations.commit(pool, outcome.order_id)
         action = "committed"

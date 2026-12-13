@@ -14,7 +14,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from inventory_service import consumer, db, reservations
+from inventory_service import consumer, db, metrics, reservations, telemetry
 from inventory_service.config import Settings
 from inventory_service.logging_setup import configure_logging
 from inventory_service.reservations import Item, Outcome
@@ -46,7 +46,8 @@ class ReservationRequest(BaseModel):
 def create_app(settings: Settings | None = None, *, consume: bool = True) -> FastAPI:
     """App factory. Tests pass their own settings, and consume=False to test the API alone."""
     settings = settings or Settings.from_env()
-    pool = db.create_pool(settings)
+    tracing = telemetry.create_tracer_provider(settings)
+    pool = db.create_pool(settings, configure=telemetry.instrument_connection(tracing))
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -57,7 +58,7 @@ def create_app(settings: Settings | None = None, *, consume: bool = True) -> Fas
         if consume:
             kafka = consumer.create_consumer(settings)
             await kafka.start()
-            task = asyncio.create_task(consumer.run(kafka, pool), name="payment-events")
+            task = asyncio.create_task(consumer.run(kafka, pool, tracing), name="payment-events")
         app.state.consumer_task = task
         try:
             yield
@@ -70,9 +71,16 @@ def create_app(settings: Settings | None = None, *, consume: bool = True) -> Fas
             if kafka is not None:
                 await kafka.stop()
             await pool.close()
+            tracing.shutdown()  # flushes spans still waiting in the export batch
 
     app = FastAPI(title="inventory-service", lifespan=lifespan)
     app.state.pool = pool
+    app.state.tracer_provider = tracing
+    app.state.consumer_task = None
+    metrics.instrument_app(app)
+    metrics.register_collectors(pool)
+    metrics.CONSUMER_RUNNING.set_function(lambda: 0.0 if _consumer_died(app) else 1.0)
+    telemetry.instrument_app(app, tracing)
 
     @app.post("/reservations")
     async def reserve(request: ReservationRequest) -> JSONResponse:
