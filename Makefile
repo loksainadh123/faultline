@@ -16,7 +16,7 @@ PYTHON_SERVICES := payment-provider-sim inventory-service notification-service
 # Testcontainers reuse keeps test databases/brokers running between test runs.
 MVN_ENV := MAVEN_OPTS="-Xmx512m" TESTCONTAINERS_REUSE_ENABLE=true
 
-.PHONY: help env-check up-core load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification fmt lint
+.PHONY: help env-check up-core load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification test-e2e fmt lint
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -71,6 +71,9 @@ test-notification: ## notification-service: pytest with Testcontainers
 
 test-infra: env-check ## Smoke-test the running core stack (run `make up-core` first)
 	./scripts/smoke-core.sh
+
+test-e2e: env-check ## Follow one order through every service, check nothing is stuck (stack must be up)
+	./scripts/smoke-e2e.sh
 
 fmt: ## Format code
 	@for s in $(JAVA_SERVICES); do (cd services/$$s && MAVEN_OPTS="-Xmx512m" ./mvnw -B -q spotless:apply) || exit 1; done
