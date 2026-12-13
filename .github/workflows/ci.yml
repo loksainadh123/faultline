@@ -110,8 +110,12 @@ jobs:
       - uses: actions/checkout@v7
       - run: cp .env.example .env
       - run: make up-core
-      # test-infra, not test: `make test` runs the service suites, which have their own jobs.
+      # test-infra and test-e2e, not test: `make test` runs the service suites, which have
+      # their own jobs.
       - run: make test-infra
+      # Some load first, so the end-to-end check also proves no order gets stuck.
+      - run: make load DURATION=20s
+      - run: make test-e2e
       - run: make mem
         if: always()
       - name: Container logs on failure
