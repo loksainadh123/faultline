@@ -1,0 +1,123 @@
+# Defaults target a locally running `make up-core`. In Docker, Compose overrides
+# them with environment variables (SPRING_DATASOURCE_URL and so on).
+spring:
+  application:
+    name: payment-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/payments
+    username: payments_svc
+    hikari:
+      # Postgres allows 60 connections in total, shared by every service.
+      maximum-pool-size: 5
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      # Lettuce waits 60 s per command by default; a lock check must fail fast instead.
+      timeout: 1s
+      connect-timeout: 1s
+  kafka:
+    bootstrap-servers: localhost:19092
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+        # Fail fast when the broker is unreachable: the outbox keeps the event and
+        # the relay retries on its next poll, so long blocking buys nothing.
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
+    consumer:
+      group-id: payment-service
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+    listener:
+      # Commit each record's offset only after it was processed (at-least-once).
+      ack-mode: record
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+
+server:
+  port: 8082
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        # Liveness ignores dependencies: restarting this service would not fix a
+        # database or Redis outage, it would only add a restart storm.
+        liveness:
+          include: livenessState
+          additional-path: server:/health/live
+        readiness:
+          include: readinessState,db,redis
+          additional-path: server:/health/ready
+
+logging:
+  structured:
+    format:
+      console: logstash
+
+clients:
+  provider:
+    base-url: http://localhost:8085
+    connect-timeout: 1s
+    read-timeout: 2s
+  inventory:
+    base-url: http://localhost:8083
+    connect-timeout: 1s
+    read-timeout: 2s
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      provider:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 20
+        # Don't judge the provider on a handful of calls.
+        minimum-number-of-calls: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 3
+        # Only these count as failures. Everything else, including a declined card,
+        # counts as a healthy answer.
+        record-exceptions:
+          - dev.faultline.payment.provider.ProviderServerErrorException
+          - org.springframework.web.client.ResourceAccessException
+  retry:
+    instances:
+      provider:
+        # Worst case per event: 3 x 2 s read timeout + 0.2 s + 0.4 s of waiting.
+        max-attempts: 3
+        wait-duration: 200ms
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2
+        retry-exceptions:
+          - dev.faultline.payment.provider.ProviderServerErrorException
+          - org.springframework.web.client.ResourceAccessException
+
+payments:
+  # Longer than the worst case of one payment attempt (about 7 s), so the lock
+  # normally outlives the work it protects.
+  lock-ttl: 30s
+  redelivery:
+    initial-interval: 1s
+    multiplier: 2.0
+    max-interval: 30s
+    # About 5 minutes of retries, then the event goes to payments.dlq.
+    max-elapsed: 5m
+
+outbox:
+  relay:
+    poll-interval: 500ms
+    initial-delay: 0s
+    batch-size: 50
+    send-timeout: 5s
+    retention: 24h

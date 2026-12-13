@@ -11,7 +11,7 @@ ever being deployed together.
 | `orders.created` | `OrderCreated` v1 | order-service | payment-service |
 | `payments.succeeded` | `PaymentSucceeded` v1 | payment-service | order-service, inventory-service, notification-service |
 | `payments.failed` | `PaymentFailed` v1 | payment-service | order-service, inventory-service, notification-service |
-| `payments.dlq` | the original bytes of an unreadable `orders.created` message | payment-service | humans and the agent |
+| `payments.dlq` | an `orders.created` message payment-service could not process: unreadable, or still failing after ~5 min of retries. Original key and value; headers say why. | payment-service | humans and the agent |
 
 ## Envelope
 
@@ -39,3 +39,27 @@ Every event has the same top-level fields; the event-specific data sits in
 - **Any change is a new version:** add `<event>.v2.schema.json`, have producers
   bump `schema_version`, and keep consumers accepting both versions until every
   producer has moved.
+
+## HTTP calls between services
+
+Kafka carries facts; two calls need an answer right away and use HTTP.
+
+**payment-service → inventory-service: `POST /reservations`** (implemented in
+slice 1c; payment-service tests use WireMock)
+
+```json
+{"order_id": "<uuid>", "items": [{"sku": "SKU-0001", "quantity": 2}]}
+```
+
+| Answer | Meaning for payment-service |
+|---|---|
+| `201` or `200` | Reserved (`200`: this order was already reserved; the call is idempotent per `order_id`) |
+| `409` | Out of stock: payment fails with `OUT_OF_STOCK`, no charge |
+| `5xx`, `429`, timeout | Transient: the event is redelivered with backoff |
+| other `4xx` | Our request is wrong: dead-lettered |
+
+**payment-service → payment provider: `POST /charges`** with an
+`Idempotency-Key: order-<order_id>` header, body
+`{"order_id", "amount_cents", "currency"}`. `200` charged, `402` declined,
+`409` an earlier request with the same key is still running, `5xx` not charged.
+See `services/payment-provider-sim`.
