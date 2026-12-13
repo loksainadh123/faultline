@@ -309,8 +309,8 @@ services:
     restart: "no"
 
   # ------------------------------------------------------------ observability
-  # `make up-obs` starts these with the core stack. Only Grafana, Prometheus,
-  # Loki and Tempo publish ports (127.0.0.1), for the browser and the smoke test.
+  # `make up-obs` starts these with the core stack. All but the collector publish
+  # a port on 127.0.0.1, for the browser and the smoke tests.
 
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.167.0
@@ -340,10 +340,30 @@ services:
     volumes:
       - ./infra/prometheus:/etc/prometheus:ro
       - prometheus-data:/prometheus
+    depends_on:
+      - alertmanager
     ports:
       - "127.0.0.1:9090:9090"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9090/-/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    profiles: [obs]
+    mem_limit: 48m
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    volumes:
+      - ./infra/alertmanager:/etc/alertmanager:ro
+      - alertmanager-data:/alertmanager
+    ports:
+      - "127.0.0.1:9093:9093"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9093/-/ready"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -412,6 +432,7 @@ volumes:
   pgdata:
   redpanda-data:
   prometheus-data:
+  alertmanager-data:
   loki-data:
   tempo-data:
   grafana-data:

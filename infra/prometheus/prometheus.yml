@@ -11,6 +11,11 @@ global:
 rule_files:
   - rules/*.yml
 
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: [alertmanager:9093]
+
 scrape_configs:
   # job = the Compose service name, which is also service.name in traces and
   # service_name in Loki, so one name finds a service in all three.

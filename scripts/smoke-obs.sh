@@ -80,7 +80,7 @@ expect_eq "Tempo ready" ready "$(wait_for ready ready "$TEMPO/ready")"
 expect_eq "Grafana healthy" ready "$(wait_for ready ready "$GRAFANA/api/health")"
 
 echo "Containers"
-for svc in otel-collector prometheus loki tempo grafana; do
+for svc in otel-collector prometheus alertmanager loki tempo grafana; do
   id=$(docker compose --profile obs ps -q "$svc")
   limit=$(docker inspect -f '{{.HostConfig.Memory}}' "$id" 2>/dev/null || echo 0)
   expect_ok "$svc has a mem_limit (${limit} bytes)" test "$limit" -gt 0

@@ -1,0 +1,25 @@
+# Alertmanager: groups Prometheus' alerts and sends them to the incident agent.
+#
+# The agent (Phase 5) listens at http://agent:8086/alerts on the Compose
+# network. Until then nothing answers there: Alertmanager logs the failed
+# delivery and retries. `make test-alerts` stands in a throwaway receiver
+# under the same name to check delivery end to end.
+
+route:
+  receiver: agent
+  # One notification per alert and service: an incident is about one service.
+  group_by: [alertname, job]
+  # Wait briefly for related alerts before the first notification...
+  group_wait: 10s
+  # ...then report changes to the group (new alerts, resolutions) at most
+  # every 30 s...
+  group_interval: 30s
+  # ...and repeat a still-firing alert every 4 h, not every few minutes.
+  repeat_interval: 4h
+
+receivers:
+  - name: agent
+    webhook_configs:
+      - url: http://agent:8086/alerts
+        # The agent closes its incident when the alert resolves.
+        send_resolved: true

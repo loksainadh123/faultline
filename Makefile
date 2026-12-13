@@ -37,9 +37,15 @@ up-core: env-check ## Create topics, build and start the core stack, wait until 
 # The core stack plus observability. Services export traces only here; a later
 # `make up-core` recreates them with export off (obs containers keep running
 # until `make down`).
-up-obs: env-check ## Core stack plus collector, Prometheus, Loki, Tempo and Grafana (http://localhost:3000)
+OBS_SERVICES := otel-collector prometheus alertmanager loki tempo grafana
+up-obs: env-check ## Core stack plus collector, Prometheus, Alertmanager, Loki, Tempo and Grafana (http://localhost:3000)
 	$(CORE) run --rm redpanda-init
 	TRACES_EXPORT_ENABLED=true $(OBS) up -d --wait --build --scale redpanda-init=0 --scale load-generator=0
+	@# Their configs (infra/) are bind-mounted and read only at startup, and Compose
+	@# doesn't restart a container whose mounted file changed: restart them, then
+	@# wait until healthy again, so an edited config always takes effect.
+	$(OBS) restart $(OBS_SERVICES)
+	TRACES_EXPORT_ENABLED=true $(OBS) up -d --wait --scale redpanda-init=0 --scale load-generator=0
 
 # Load against the running stack; override with e.g. `make load RATE=5 DURATION=3m`.
 RATE ?= 2
