@@ -17,7 +17,7 @@ PYTHON_SERVICES := payment-provider-sim inventory-service notification-service
 # Testcontainers reuse keeps test databases/brokers running between test runs.
 MVN_ENV := MAVEN_OPTS="-Xmx512m" TESTCONTAINERS_REUSE_ENABLE=true
 
-.PHONY: help env-check up-core up-obs load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification test-e2e test-obs test-rules fmt lint
+.PHONY: help env-check up-core up-obs load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification test-e2e test-obs test-rules test-alerts fmt lint
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -97,6 +97,9 @@ PROMTOOL := docker run --rm --entrypoint promtool -v "$(CURDIR)/infra/prometheus
 test-rules: ## Check the Prometheus config and alert rules, run their unit tests (no stack needed)
 	$(PROMTOOL) check config prometheus.yml
 	$(PROMTOOL) test rules tests/alerts.test.yml
+
+test-alerts: env-check ## Stop inventory-service, wait for ServiceDown at the agent's webhook, restart, wait for resolved (run `make up-obs` first)
+	./scripts/test-alerts.sh
 
 fmt: ## Format code
 	@for s in $(JAVA_SERVICES); do (cd services/$$s && MAVEN_OPTS="-Xmx512m" ./mvnw -B -q spotless:apply) || exit 1; done

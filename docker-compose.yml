@@ -294,6 +294,19 @@ services:
       retries: 10
     stop_grace_period: 30s
 
+  # Stands in for the incident agent (hostname `agent`) during `make test-alerts`
+  # only; its own profile keeps it out of every other command.
+  alert-receiver:
+    image: python:3.12.16-slim
+    profiles: [alert-test]
+    mem_limit: 48m
+    command: ["python", "-u", "/receiver/receiver.py"]
+    volumes:
+      - ./infra/alert-receiver:/receiver:ro
+    networks:
+      default:
+        aliases: [agent]
+
   # k6 load generator: a one-shot job started by `make load`, never by `make up-core`.
   load-generator:
     image: grafana/k6:2.4.0
