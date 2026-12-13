@@ -65,7 +65,8 @@ jobs:
       - uses: actions/checkout@v7
       - run: cp .env.example .env
       - run: make up-core
-      - run: make test
+      # test-infra, not test: `make test` runs the service suites, which have their own jobs.
+      - run: make test-infra
       - run: make mem
         if: always()
       - name: Container logs on failure
