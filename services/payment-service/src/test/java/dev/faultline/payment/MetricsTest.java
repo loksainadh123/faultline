@@ -40,4 +40,21 @@ class MetricsTest extends IntegrationTest {
                 .contains("hikaricp_connections_active{")
                 .contains("jvm_memory_used_bytes{");
     }
+
+    @Test
+    void healthChecksAndScrapesAreNotObserved() throws Exception {
+        mvc.perform(get("/health/ready")).andExpect(status().isOk());
+        mvc.perform(get("/actuator/prometheus")).andExpect(status().isOk());
+
+        String scrape =
+                mvc.perform(get("/actuator/prometheus"))
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+
+        assertThat(scrape)
+                .doesNotContain("uri=\"/health/ready\"")
+                .doesNotContain("uri=\"/actuator/prometheus\"");
+    }
 }

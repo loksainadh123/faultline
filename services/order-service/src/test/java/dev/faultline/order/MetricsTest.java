@@ -52,4 +52,21 @@ class MetricsTest extends IntegrationTest {
                 // How long publishing from the outbox takes.
                 .contains("outbox_publish_seconds_count{");
     }
+
+    @Test
+    void healthChecksAndScrapesAreNotObserved() throws Exception {
+        mvc.perform(get("/health/ready")).andExpect(status().isOk());
+        mvc.perform(get("/actuator/prometheus")).andExpect(status().isOk());
+
+        String scrape =
+                mvc.perform(get("/actuator/prometheus"))
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+
+        assertThat(scrape)
+                .doesNotContain("uri=\"/health/ready\"")
+                .doesNotContain("uri=\"/actuator/prometheus\"");
+    }
 }

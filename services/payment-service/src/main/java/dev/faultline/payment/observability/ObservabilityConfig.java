@@ -4,6 +4,7 @@ import io.micrometer.observation.ObservationPredicate;
 import java.nio.file.Path;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.server.observation.ServerRequestObservationContext;
 
 @Configuration(proxyBeanMethods = false)
 public class ObservabilityConfig {
@@ -17,6 +18,23 @@ public class ObservabilityConfig {
     ObservationPredicate dropParentlessJdbcObservations() {
         return (name, context) ->
                 !(name.startsWith("jdbc.") && context.getParentObservation() == null);
+    }
+
+    /**
+     * Docker's health check (every 5 s) and Prometheus' scrape (every 15 s) would each be a trace,
+     * dozens a minute, burying the real ones in Tempo. Their requests are not observed at all, so
+     * they also have no http_server_requests metrics; dashboards leave these paths out anyway. The
+     * readiness check's SELECT 1 then has no parent and is dropped by the rule above.
+     */
+    @Bean
+    ObservationPredicate dropHealthChecksAndScrapes() {
+        return (name, context) ->
+                !(context instanceof ServerRequestObservationContext request
+                        && isHealthCheckOrScrape(request.getCarrier().getRequestURI()));
+    }
+
+    static boolean isHealthCheckOrScrape(String path) {
+        return path.startsWith("/health/") || path.startsWith("/actuator/");
     }
 
     /** cgroup v2, as mounted in every Docker container. */
