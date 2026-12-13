@@ -36,6 +36,9 @@ running, which is the number that matters.
 | payment-service | 448 MiB | 286 MiB just after start; 317 MiB after the live check | Slice 1b, 2026-12-13, one `docker stats` sample each. Same JVM flags; more than order-service because Lettuce (Redis) adds Netty and Reactor (50 threads vs 36). At 384 MiB it ran at 83% of its limit, so the limit was raised |
 | payment-provider-sim | 96 MiB | 33–34 MiB | Slice 1b, 2026-12-13: one sample standalone, one in the stack. uvicorn, one worker |
 | postgres / redpanda / redis | unchanged | 42 / 145 / 6.5 MiB | Same sample as payment-service, with all six containers running |
+| inventory-service | 128 MiB | 46 MiB | Slice 1c, 2026-12-13, one sample after the live check (3 orders). uvicorn, one worker, pool of up to 5 connections |
+| notification-service | 96 MiB | 45 MiB | Slice 1c, same sample |
+| all 8 long-running core containers | 2,272 MiB of limits | ~903 MiB | Slice 1c, same sample: payment 323, order 243, redpanda 159, inventory 46, notification 45, postgres 45, provider-sim 34, redis 8 MiB |
 
 The full Phase 1 table, measured with the load generator running, replaces
 this section at the end of the phase.

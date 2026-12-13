@@ -182,8 +182,6 @@ services:
       SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:?set it in .env}
       SPRING_KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
       CLIENTS_PROVIDER_BASE_URL: http://payment-provider-sim:8085
-      # inventory-service arrives in slice 1c; until then reservations fail and
-      # payments wait in the redelivery backoff.
       CLIENTS_INVENTORY_BASE_URL: http://inventory-service:8083
       JAVA_TOOL_OPTIONS: -Xmx256m -XX:+UseSerialGC -XX:TieredStopAtLevel=1
     ports:
@@ -216,6 +214,57 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  inventory-service:
+    build: ./services/inventory-service
+    image: faultline/inventory-service:dev
+    profiles: [core]
+    mem_limit: 128m
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres
+      DB_NAME: inventory
+      DB_USER: inventory_svc
+      DB_PASSWORD: ${INVENTORY_DB_PASSWORD:?set it in .env}
+      KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+    ports:
+      - "127.0.0.1:8083:8083"
+    healthcheck:
+      # The slim image has no curl; Python is already there.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8083/health/ready', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    stop_grace_period: 30s
+
+  notification-service:
+    build: ./services/notification-service
+    image: faultline/notification-service:dev
+    profiles: [core]
+    mem_limit: 96m
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres
+      DB_NAME: notifications
+      DB_USER: notifications_svc
+      DB_PASSWORD: ${NOTIFICATIONS_DB_PASSWORD:?set it in .env}
+      KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+    ports:
+      - "127.0.0.1:8084:8084"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8084/health/ready', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    stop_grace_period: 30s
 
 volumes:
   pgdata:

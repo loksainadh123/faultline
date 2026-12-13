@@ -21,7 +21,8 @@ interview. **Correctness, clarity and the owner's understanding beat speed.**
   Approved so far: the stack named in the spec, `uv`, Maven wrapper (`./mvnw`),
   gitleaks (CI), Flyway, WireMock (tests), networknt json-schema-validator
   (tests), uvicorn, aiokafka, psycopg 3 + psycopg-pool, httpx (tests),
-  jsonschema (tests).
+  jsonschema (tests), testcontainers for Python (tests), cramjam (via
+  aiokafka's snappy/lz4/zstd extras).
 - No features outside the spec without asking. Never skip tests silently. On
   failure, show the real error and fix the root cause.
 - **Never invent numbers.** Benchmarks, eval results, memory figures and README

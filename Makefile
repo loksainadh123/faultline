@@ -10,16 +10,16 @@ CORE := $(COMPOSE) --profile core
 ALL := $(COMPOSE) --profile '*'
 SHELL_SCRIPTS := $(wildcard scripts/*.sh infra/*/*.sh infra/*/*/*.sh)
 JAVA_SERVICES := order-service payment-service
-PYTHON_SERVICES := payment-provider-sim
+PYTHON_SERVICES := payment-provider-sim inventory-service notification-service
 
 # Maven runs on the host: cap its heap so a build doesn't squeeze an 8 GB laptop.
 # Testcontainers reuse keeps test databases/brokers running between test runs.
 MVN_ENV := MAVEN_OPTS="-Xmx512m" TESTCONTAINERS_REUSE_ENABLE=true
 
-.PHONY: help env-check up-core down logs mem test test-infra test-order test-payment test-provider-sim fmt lint
+.PHONY: help env-check up-core down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification fmt lint
 
 help: ## List targets
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-12s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
 
 env-check:
 	@test -f .env || { echo "No .env file. Run: cp .env.example .env (then edit it)"; exit 1; }
@@ -45,7 +45,7 @@ mem: ## Show memory and CPU per Faultline container, once
 
 # Service suites run one after another, never in parallel: each starts its own
 # Testcontainers, and running them together would not fit in memory.
-test: test-order test-payment test-provider-sim ## Run every service test suite, one after another (no stack needed)
+test: test-order test-payment test-provider-sim test-inventory test-notification ## Run every service test suite, one after another (no stack needed)
 
 test-order: ## order-service: unit, integration and contract tests
 	cd services/order-service && $(MVN_ENV) ./mvnw -B verify
@@ -55,6 +55,12 @@ test-payment: ## payment-service: unit, integration and contract tests
 
 test-provider-sim: ## payment-provider-sim: pytest
 	cd services/payment-provider-sim && uv run --locked pytest
+
+test-inventory: ## inventory-service: pytest with Testcontainers
+	cd services/inventory-service && uv run --locked pytest
+
+test-notification: ## notification-service: pytest with Testcontainers
+	cd services/notification-service && uv run --locked pytest
 
 test-infra: env-check ## Smoke-test the running core stack (run `make up-core` first)
 	./scripts/smoke-core.sh
