@@ -1,0 +1,133 @@
+# Faultline local stack. Tuned for an 8 GB laptop (Docker capped at ~5 GB):
+# every container has an explicit mem_limit, and services are grouped into
+# profiles so only the current task's slice runs. Budget: docs/RESOURCES.md.
+#
+# Profiles: core (this phase). obs, chaos and agent arrive in later phases.
+# Host ports bind to 127.0.0.1 so nothing is reachable from the local network.
+
+name: faultline
+
+services:
+  postgres:
+    # Official Postgres 17 image with the pgvector extension preinstalled.
+    image: pgvector/pgvector:0.8.7-pg17
+    profiles: [core]
+    mem_limit: 256m
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?set it in .env}
+      # By default the image trusts TCP connections from 127.0.0.1 inside the
+      # container (no password). Require a password on every TCP connection;
+      # only the Unix socket, used by the init scripts, stays trusted.
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256 --auth-local=trust
+      # Read by infra/postgres/init to create one login role per service.
+      ORDERS_DB_PASSWORD: ${ORDERS_DB_PASSWORD:?set it in .env}
+      PAYMENTS_DB_PASSWORD: ${PAYMENTS_DB_PASSWORD:?set it in .env}
+      INVENTORY_DB_PASSWORD: ${INVENTORY_DB_PASSWORD:?set it in .env}
+      NOTIFICATIONS_DB_PASSWORD: ${NOTIFICATIONS_DB_PASSWORD:?set it in .env}
+      FAULTLINE_DB_PASSWORD: ${FAULTLINE_DB_PASSWORD:?set it in .env}
+    # Small-memory tuning. max_connections is deliberately low: services will use
+    # small pools, and the "pool exhaustion" fault scenario needs a real ceiling.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=64MB
+      - -c
+      - effective_cache_size=128MB
+      - -c
+      - work_mem=2MB
+      - -c
+      - maintenance_work_mem=32MB
+      - -c
+      - max_connections=60
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # -h 127.0.0.1 matters: while init scripts run, the image starts a
+      # temporary server on the Unix socket only. Checking over TCP means
+      # "healthy" is reported only once init has finished.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:8.12.2-alpine
+    profiles: [core]
+    mem_limit: 96m
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set it in .env}
+    # No persistence: Redis holds short-lived data (idempotency keys) only.
+    # noeviction: when full, writes fail loudly instead of Redis silently
+    # dropping keys, which would quietly break idempotency.
+    command:
+      - sh
+      - -c
+      - >-
+        exec redis-server
+        --save ''
+        --appendonly no
+        --maxmemory 64mb
+        --maxmemory-policy noeviction
+        --requirepass "$$REDIS_PASSWORD"
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redpanda:
+    # Kafka-API-compatible broker; see docs/adr/0001-redpanda-for-local-kafka.md.
+    image: docker.redpanda.com/redpandadata/redpanda:v26.3.2
+    profiles: [core]
+    mem_limit: 768m
+    command:
+      - redpanda
+      - start
+      # Dev mode: no fsync, relaxed resource checks. Fine locally, never in prod.
+      - --mode=dev-container
+      - --smp=1
+      - --memory=512M
+      - --reserve-memory=0M
+      - --overprovisioned
+      - --default-log-level=warn
+      # Two listeners: containers use redpanda:9092, the host uses localhost:19092.
+      - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:19092
+      - --rpc-addr=redpanda:33145
+      - --advertise-rpc-addr=redpanda:33145
+    ports:
+      - "127.0.0.1:19092:19092"
+      - "127.0.0.1:9644:9644"
+    volumes:
+      - redpanda-data:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -Eq 'Healthy:.+true'"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # One-shot job: creates the topics and exits. Safe to rerun.
+  redpanda-init:
+    image: docker.redpanda.com/redpandadata/redpanda:v26.3.2
+    profiles: [core]
+    mem_limit: 64m
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "/init/create-topics.sh"]
+    environment:
+      RPK_BROKERS: redpanda:9092
+      RPK_ADMIN_HOSTS: redpanda:9644
+    volumes:
+      - ./infra/redpanda:/init:ro
+    restart: "no"
+
+volumes:
+  pgdata:
+  redpanda-data:
