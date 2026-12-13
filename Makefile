@@ -16,7 +16,7 @@ PYTHON_SERVICES := payment-provider-sim inventory-service notification-service
 # Testcontainers reuse keeps test databases/brokers running between test runs.
 MVN_ENV := MAVEN_OPTS="-Xmx512m" TESTCONTAINERS_REUSE_ENABLE=true
 
-.PHONY: help env-check up-core down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification fmt lint
+.PHONY: help env-check up-core load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification fmt lint
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -27,10 +27,17 @@ env-check:
 # redpanda-init is a one-shot job. `up --wait` treats any container that exits
 # as a failure (even with code 0), so run the job on its own first; `run` also
 # starts Redpanda and waits for it. Then (re)build and start the long-running
-# services; unchanged images rebuild from cache in seconds.
+# services; unchanged images rebuild from cache in seconds. load-generator is
+# also one-shot and only runs on `make load`.
 up-core: env-check ## Create topics, build and start the core stack, wait until healthy
 	$(CORE) run --rm redpanda-init
-	$(CORE) up -d --wait --build --scale redpanda-init=0
+	$(CORE) up -d --wait --build --scale redpanda-init=0 --scale load-generator=0
+
+# Load against the running stack; override with e.g. `make load RATE=5 DURATION=3m`.
+RATE ?= 2
+DURATION ?= 1m
+load: env-check ## Send RATE orders/s for DURATION with k6 (stack must be up)
+	$(CORE) run --rm --no-deps -e RATE=$(RATE) -e DURATION=$(DURATION) load-generator
 
 down: ## Stop all Faultline containers (data volumes are kept)
 	$(ALL) down

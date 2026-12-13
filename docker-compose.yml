@@ -266,6 +266,20 @@ services:
       retries: 10
     stop_grace_period: 30s
 
+  # k6 load generator: a one-shot job started by `make load`, never by `make up-core`.
+  load-generator:
+    image: grafana/k6:2.4.0
+    profiles: [core]
+    mem_limit: 128m
+    environment:
+      BASE_URL: http://order-service:8081
+      RATE: ${RATE:-2}
+      DURATION: ${DURATION:-1m}
+    volumes:
+      - ./loadgen:/scripts:ro
+    command: ["run", "/scripts/orders.js"]
+    restart: "no"
+
 volumes:
   pgdata:
   redpanda-data:
