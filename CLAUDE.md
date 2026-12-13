@@ -22,9 +22,9 @@ interview. **Correctness, clarity and the owner's understanding beat speed.**
   gitleaks (CI), Flyway, WireMock (tests), networknt json-schema-validator
   (tests), uvicorn, aiokafka, psycopg 3 + psycopg-pool, httpx (tests),
   jsonschema (tests), testcontainers for Python (tests), cramjam (via
-  aiokafka's snappy/lz4/zstd extras). Phase 2: spring-boot-starter-opentelemetry,
-  micrometer-registry-prometheus, datasource-micrometer-spring-boot,
-  opentelemetry-api/-sdk/-exporter-otlp-proto-http,
+  aiokafka's snappy/lz4/zstd extras). Phase 2: spring-boot-starter-opentelemetry
+  (+ its -test starter, tests), micrometer-registry-prometheus,
+  datasource-micrometer-spring-boot, opentelemetry-api/-sdk/-exporter-otlp-proto-http,
   opentelemetry-instrumentation-fastapi/-psycopg, prometheus-client; images
   otel-collector-contrib, prometheus, alertmanager, loki, tempo, grafana.
 - No features outside the spec without asking. Never skip tests silently. On
