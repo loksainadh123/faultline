@@ -35,7 +35,6 @@ public class PaymentEventParser {
         String reason = finalStatus == OrderStatus.FAILED ? requiredText(payload, "reason") : null;
         return new PaymentOutcome(
                 UUID.fromString(requiredText(root, "event_id")),
-                root.path("trace_id").asString(null),
                 UUID.fromString(requiredText(payload, "order_id")),
                 finalStatus,
                 reason);

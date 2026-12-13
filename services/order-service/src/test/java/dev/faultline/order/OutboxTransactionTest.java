@@ -9,7 +9,6 @@ import dev.faultline.order.order.Order;
 import dev.faultline.order.order.OrderService;
 import dev.faultline.order.order.OrderService.RequestedItem;
 import dev.faultline.order.support.IntegrationTest;
-import dev.faultline.order.trace.TraceIds;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,7 +31,7 @@ class OutboxTransactionTest extends IntegrationTest {
         long ordersBefore = countOrders();
         doThrow(new IllegalStateException("simulated outbox failure"))
                 .when(outboxRepository)
-                .add(any(), any(), any(), any(), any());
+                .add(any(), any(), any(), any(), any(), any());
 
         assertThatThrownBy(this::createOrder).hasMessage("simulated outbox failure");
 
@@ -41,8 +40,7 @@ class OutboxTransactionTest extends IntegrationTest {
     }
 
     private Order createOrder() {
-        return orderService.create(
-                "customer-tx", List.of(new RequestedItem("SKU-0002", 1)), TraceIds.newTraceId());
+        return orderService.create("customer-tx", List.of(new RequestedItem("SKU-0002", 1)));
     }
 
     private long countOrders() {

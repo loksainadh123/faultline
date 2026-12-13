@@ -8,7 +8,6 @@ import dev.faultline.order.order.OrderService.RequestedItem;
 import dev.faultline.order.outbox.OutboxRelay;
 import dev.faultline.order.support.Contracts;
 import dev.faultline.order.support.IntegrationTest;
-import dev.faultline.order.trace.TraceIds;
 import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -27,8 +26,9 @@ class OrderCreatedContractTest extends IntegrationTest {
         Order order =
                 orderService.create(
                         "customer-contract",
-                        List.of(new RequestedItem("SKU-0005", 3), new RequestedItem("SKU-0009", 1)),
-                        TraceIds.newTraceId());
+                        List.of(
+                                new RequestedItem("SKU-0005", 3),
+                                new RequestedItem("SKU-0009", 1)));
         for (int i = 0; i < 20 && !isPublished(order.id()); i++) {
             relay.relayPending();
         }

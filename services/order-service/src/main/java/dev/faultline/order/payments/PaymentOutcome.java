@@ -8,8 +8,4 @@ import java.util.UUID;
  * fields is the "tolerant reader" rule: new fields added by payment-service can't break us.
  */
 public record PaymentOutcome(
-        UUID eventId,
-        String traceId,
-        UUID orderId,
-        OrderStatus finalStatus,
-        String failureReason) {}
+        UUID eventId, UUID orderId, OrderStatus finalStatus, String failureReason) {}

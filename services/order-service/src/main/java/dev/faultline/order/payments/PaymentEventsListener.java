@@ -1,12 +1,10 @@
 package dev.faultline.order.payments;
 
 import dev.faultline.order.order.OrderRepository;
-import dev.faultline.order.trace.TraceIds;
 import java.time.Clock;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.slf4j.MDC;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
@@ -30,33 +28,28 @@ public class PaymentEventsListener {
 
     @KafkaListener(topics = {"payments.succeeded", "payments.failed"})
     public void onPaymentEvent(ConsumerRecord<String, String> record) {
+        // The trace context arrives in the record's traceparent header: Spring Kafka's listener
+        // observation continues the payment's trace and puts its ID in the logging MDC.
         PaymentOutcome outcome = parser.parse(record.value());
-        if (TraceIds.isValid(outcome.traceId())) {
-            MDC.put(TraceIds.MDC_KEY, outcome.traceId());
-        }
-        try {
-            boolean changed =
-                    orders.completePending(
-                            outcome.orderId(),
-                            outcome.finalStatus(),
-                            outcome.failureReason(),
-                            clock.instant());
-            if (changed) {
-                log.info(
-                        "order {} is now {} (event_id={})",
+        boolean changed =
+                orders.completePending(
                         outcome.orderId(),
                         outcome.finalStatus(),
-                        outcome.eventId());
-            } else {
-                // Expected for redelivered events; also covers unknown order IDs.
-                log.info(
-                        "order {} not pending, ignoring {} (event_id={})",
-                        outcome.orderId(),
-                        outcome.finalStatus(),
-                        outcome.eventId());
-            }
-        } finally {
-            MDC.remove(TraceIds.MDC_KEY);
+                        outcome.failureReason(),
+                        clock.instant());
+        if (changed) {
+            log.info(
+                    "order {} is now {} (event_id={})",
+                    outcome.orderId(),
+                    outcome.finalStatus(),
+                    outcome.eventId());
+        } else {
+            // Expected for redelivered events; also covers unknown order IDs.
+            log.info(
+                    "order {} not pending, ignoring {} (event_id={})",
+                    outcome.orderId(),
+                    outcome.finalStatus(),
+                    outcome.eventId());
         }
     }
 }

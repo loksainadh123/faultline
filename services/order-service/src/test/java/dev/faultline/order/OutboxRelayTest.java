@@ -10,7 +10,6 @@ import dev.faultline.order.order.OrderService;
 import dev.faultline.order.order.OrderService.RequestedItem;
 import dev.faultline.order.outbox.OutboxRelay;
 import dev.faultline.order.support.IntegrationTest;
-import dev.faultline.order.trace.TraceIds;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -61,8 +60,7 @@ class OutboxRelayTest extends IntegrationTest {
     }
 
     private Order createOrder() {
-        return orderService.create(
-                "customer-relay", List.of(new RequestedItem("SKU-0004", 1)), TraceIds.newTraceId());
+        return orderService.create("customer-relay", List.of(new RequestedItem("SKU-0004", 1)));
     }
 
     /** Containers are reused between runs, so older pending rows may be ahead in the queue. */

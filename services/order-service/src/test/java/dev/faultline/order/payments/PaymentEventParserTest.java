@@ -26,7 +26,6 @@ class PaymentEventParserTest {
                 .isEqualTo(UUID.fromString("0b6f3e2a-1c4d-4e5f-8a9b-0c1d2e3f4a5b"));
         assertThat(outcome.finalStatus()).isEqualTo(OrderStatus.PAID);
         assertThat(outcome.failureReason()).isNull();
-        assertThat(outcome.traceId()).isEqualTo("4bf92f3577b34da6a3ce929d0e0e4736");
     }
 
     @Test

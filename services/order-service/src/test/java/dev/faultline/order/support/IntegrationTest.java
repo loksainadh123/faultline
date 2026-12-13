@@ -13,8 +13,11 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfigureMetrics;
+import org.springframework.boot.micrometer.tracing.test.autoconfigure.AutoConfigureTracing;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -34,7 +37,15 @@ import org.testcontainers.utility.DockerImageName;
  * test class shares one Spring context, because all bean overrides live here. With
  * TESTCONTAINERS_REUSE_ENABLE=true (set by the Makefile) they also survive between runs. Tests
  * therefore never assume an empty database: each one works with its own new order IDs.
+ *
+ * <p>Tracing and metrics are switched on as in production (Spring Boot leaves them off in tests by
+ * default); only the OTLP export stays off, because no collector runs in tests. MockMvc includes
+ * every servlet filter, so requests run through the HTTP observation as in the running service.
+ * These annotations live here, not on subclasses, so all test classes still share one context.
  */
+@AutoConfigureTracing
+@AutoConfigureMetrics
+@AutoConfigureMockMvc
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.MOCK,
         // The relay is triggered by hand in tests, so make its schedule effectively never fire.

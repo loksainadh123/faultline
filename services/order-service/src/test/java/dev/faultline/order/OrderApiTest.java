@@ -9,9 +9,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import dev.faultline.order.support.IntegrationTest;
-import dev.faultline.order.trace.TraceIdFilter;
+import dev.faultline.order.trace.TraceIdResponseFilter;
 import java.util.UUID;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -20,20 +19,10 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.context.WebApplicationContext;
 
 class OrderApiTest extends IntegrationTest {
 
-    @Autowired WebApplicationContext context;
-    @Autowired TraceIdFilter traceIdFilter;
-
-    MockMvc mvc;
-
-    @BeforeEach
-    void setUp() {
-        mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(traceIdFilter).build();
-    }
+    @Autowired MockMvc mvc;
 
     @Test
     void createsOrderPricedFromTheCatalog() throws Exception {
@@ -54,7 +43,7 @@ class OrderApiTest extends IntegrationTest {
                                                 matchesPattern("/orders/[0-9a-f-]{36}")))
                         .andExpect(
                                 header().string(
-                                                TraceIdFilter.RESPONSE_HEADER,
+                                                TraceIdResponseFilter.RESPONSE_HEADER,
                                                 matchesPattern("[0-9a-f]{32}")))
                         .andExpect(jsonPath("$.status").value("PENDING"))
                         .andExpect(jsonPath("$.total_cents").value(2 * 1999 + 1499))

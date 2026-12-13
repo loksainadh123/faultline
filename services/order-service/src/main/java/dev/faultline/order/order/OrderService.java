@@ -3,6 +3,7 @@ package dev.faultline.order.order;
 import dev.faultline.order.events.EventEnvelope;
 import dev.faultline.order.events.OrderCreatedPayload;
 import dev.faultline.order.outbox.OutboxRepository;
+import dev.faultline.order.trace.CurrentTrace;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -29,6 +30,7 @@ public class OrderService {
     private final ProductCatalog catalog;
     private final OutboxRepository outbox;
     private final JsonMapper json;
+    private final CurrentTrace currentTrace;
     private final Clock clock;
 
     public OrderService(
@@ -36,21 +38,24 @@ public class OrderService {
             ProductCatalog catalog,
             OutboxRepository outbox,
             JsonMapper json,
+            CurrentTrace currentTrace,
             Clock clock) {
         this.orders = orders;
         this.catalog = catalog;
         this.outbox = outbox;
         this.json = json;
+        this.currentTrace = currentTrace;
         this.clock = clock;
     }
 
     /**
      * Stores the order and its OrderCreated event in one database transaction. Either both rows are
      * committed or neither is, so an order can never exist without its event (or the reverse).
-     * Publishing to Kafka happens later, in OutboxRelay.
+     * Publishing to Kafka happens later, in OutboxRelay, so the outbox row also stores the current
+     * trace context: the relay continues this trace when it publishes.
      */
     @Transactional
-    public Order create(String customerId, List<RequestedItem> items, String traceId) {
+    public Order create(String customerId, List<RequestedItem> items) {
         Map<String, Product> products = catalog.findBySkus(distinctSkus(items));
 
         List<Order.Line> lines = new ArrayList<>();
@@ -94,7 +99,7 @@ public class OrderService {
                         UUID.randomUUID(),
                         OrderCreatedPayload.EVENT_TYPE,
                         now,
-                        traceId,
+                        currentTrace.traceId(),
                         OrderCreatedPayload.SCHEMA_VERSION,
                         OrderCreatedPayload.from(order));
         outbox.add(
@@ -102,6 +107,7 @@ public class OrderService {
                 ORDERS_CREATED_TOPIC,
                 order.id().toString(),
                 json.writeValueAsString(event),
+                currentTrace.propagationHeaders(),
                 now);
         return order;
     }

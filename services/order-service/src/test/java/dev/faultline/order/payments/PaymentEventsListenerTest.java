@@ -9,7 +9,6 @@ import dev.faultline.order.order.OrderService.RequestedItem;
 import dev.faultline.order.order.OrderStatus;
 import dev.faultline.order.support.Contracts;
 import dev.faultline.order.support.IntegrationTest;
-import dev.faultline.order.trace.TraceIds;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
@@ -70,10 +69,7 @@ class PaymentEventsListenerTest extends IntegrationTest {
     }
 
     private Order createOrder() {
-        return orderService.create(
-                "customer-listener",
-                List.of(new RequestedItem("SKU-0007", 1)),
-                TraceIds.newTraceId());
+        return orderService.create("customer-listener", List.of(new RequestedItem("SKU-0007", 1)));
     }
 
     private OrderStatus statusOf(UUID orderId) {

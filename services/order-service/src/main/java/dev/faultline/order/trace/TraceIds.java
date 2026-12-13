@@ -7,13 +7,10 @@ import java.util.regex.Pattern;
 /**
  * W3C trace IDs (32 lowercase hex characters, not all zeros).
  *
- * <p>Phase 1 creates one per incoming request so that logs and events of one order can be
- * correlated. Phase 2 replaces this with the trace ID from OpenTelemetry.
+ * <p>Trace IDs normally come from OpenTelemetry ({@link CurrentTrace}); this class only validates
+ * them and makes a fallback when there is no current span.
  */
 public final class TraceIds {
-
-    /** MDC key: structured log lines include it automatically. */
-    public static final String MDC_KEY = "trace_id";
 
     private static final Pattern VALID = Pattern.compile("^[0-9a-f]{32}$");
     private static final String ALL_ZEROS = "0".repeat(32);
