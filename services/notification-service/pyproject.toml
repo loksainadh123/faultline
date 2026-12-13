@@ -1,0 +1,49 @@
+[project]
+name = "notification-service"
+version = "0.1.0"
+description = "Records a customer notification for every payment result, once per event"
+requires-python = ">=3.12"
+dependencies = [
+    "aiokafka[lz4,snappy,zstd]>=0.15.0",
+    "fastapi>=0.168.0",
+    "psycopg-pool>=3.3.4",
+    "psycopg[binary]>=3.3.10",
+    "uvicorn>=0.56.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.15,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "jsonschema>=4.26.0",
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.7",
+    "testcontainers>=4.15.0",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes, isort, bugbear, pyupgrade, simplify, naming
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "N"]
+
+[tool.mypy]
+strict = true
+
+[[tool.mypy.overrides]]
+# These libraries ship no type hints.
+module = ["aiokafka.*", "testcontainers.*", "jsonschema.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]

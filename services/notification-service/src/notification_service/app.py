@@ -1,0 +1,70 @@
+"""Process lifecycle and health endpoints; the work happens in the Kafka consumer.
+
+Run with: uvicorn --factory notification_service.app:create_app
+"""
+
+import asyncio
+import contextlib
+from collections.abc import AsyncIterator
+
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+
+from notification_service import consumer, db
+from notification_service.config import Settings
+from notification_service.logging_setup import configure_logging
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    """App factory; tests pass their own settings."""
+    settings = settings or Settings.from_env()
+    pool = db.create_pool(settings)
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        await pool.open(wait=True)
+        await db.apply_schema(pool)
+        kafka = consumer.create_consumer(settings)
+        await kafka.start()
+        task = asyncio.create_task(consumer.run(kafka, pool), name="payment-events")
+        app.state.consumer_task = task
+        try:
+            yield
+        finally:
+            # Stop consuming first, so no message is half-handled when the pool closes.
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+            await kafka.stop()
+            await pool.close()
+
+    app = FastAPI(title="notification-service", lifespan=lifespan)
+
+    @app.get("/health/live")
+    async def live() -> JSONResponse:
+        # Ignores the database and Kafka: restarting would not fix an outage of either.
+        # A dead consumer task is different: the process is broken and a restart fixes it.
+        if _consumer_died(app):
+            return JSONResponse({"status": "DOWN", "reason": "consumer stopped"}, status_code=503)
+        return JSONResponse({"status": "UP"})
+
+    @app.get("/health/ready")
+    async def ready() -> JSONResponse:
+        if _consumer_died(app):
+            return JSONResponse({"status": "DOWN", "reason": "consumer stopped"}, status_code=503)
+        try:
+            async with pool.connection(timeout=2) as conn:
+                await conn.execute("SELECT 1")
+        except Exception as e:
+            return JSONResponse({"status": "DOWN", "reason": repr(e)}, status_code=503)
+        return JSONResponse({"status": "UP"})
+
+    configure_logging()
+    return app
+
+
+def _consumer_died(app: FastAPI) -> bool:
+    """True if the Kafka consumer task ended. It only ends on its own after a crash; on
+    shutdown it is cancelled, after the server has stopped answering health checks."""
+    task: asyncio.Task[None] | None = app.state.consumer_task
+    return task is not None and task.done()
