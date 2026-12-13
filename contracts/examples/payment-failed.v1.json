@@ -1,0 +1,15 @@
+{
+  "event_id": "9d0e1f2a-3b4c-4d5e-9f6a-7b8c9d0e1f2a",
+  "event_type": "PaymentFailed",
+  "occurred_at": "2026-12-13T18:30:01.789Z",
+  "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "schema_version": 1,
+  "payload": {
+    "payment_id": "e5f6a7b8-c9d0-4e1f-8a2b-3c4d5e6f7a8b",
+    "order_id": "0b6f3e2a-1c4d-4e5f-8a9b-0c1d2e3f4a5b",
+    "amount_cents": 5497,
+    "currency": "USD",
+    "reason": "OUT_OF_STOCK",
+    "detail": "SKU-0003: requested 1, available 0"
+  }
+}

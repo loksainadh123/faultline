@@ -1,0 +1,14 @@
+{
+  "event_id": "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
+  "event_type": "PaymentSucceeded",
+  "occurred_at": "2026-12-13T18:30:01.456Z",
+  "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "schema_version": 1,
+  "payload": {
+    "payment_id": "c3d4e5f6-a7b8-4c9d-8e0f-1a2b3c4d5e6f",
+    "order_id": "0b6f3e2a-1c4d-4e5f-8a9b-0c1d2e3f4a5b",
+    "amount_cents": 5497,
+    "currency": "USD",
+    "provider_charge_id": "ch_9f8e7d6c5b4a"
+  }
+}

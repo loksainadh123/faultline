@@ -1,0 +1,17 @@
+{
+  "event_id": "5f1c2a9e-8b7d-4c3e-9a1f-2b3c4d5e6f70",
+  "event_type": "OrderCreated",
+  "occurred_at": "2026-12-13T18:30:00.123Z",
+  "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "schema_version": 1,
+  "payload": {
+    "order_id": "0b6f3e2a-1c4d-4e5f-8a9b-0c1d2e3f4a5b",
+    "customer_id": "customer-42",
+    "currency": "USD",
+    "total_cents": 5497,
+    "items": [
+      { "sku": "SKU-0001", "quantity": 2, "unit_price_cents": 1999 },
+      { "sku": "SKU-0003", "quantity": 1, "unit_price_cents": 1499 }
+    ]
+  }
+}

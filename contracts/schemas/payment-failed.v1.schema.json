@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:faultline:event:PaymentFailed:1",
+  "title": "PaymentFailed v1",
+  "description": "The order could not be paid and will not be. Topic: payments.failed, key: order_id.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_id", "event_type", "occurred_at", "trace_id", "schema_version", "payload"],
+  "properties": {
+    "event_id": { "type": "string", "format": "uuid" },
+    "event_type": { "const": "PaymentFailed" },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "trace_id": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+    "schema_version": { "const": 1 },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["payment_id", "order_id", "amount_cents", "currency", "reason"],
+      "properties": {
+        "payment_id": { "type": "string", "format": "uuid" },
+        "order_id": { "type": "string", "format": "uuid" },
+        "amount_cents": { "type": "integer", "minimum": 1 },
+        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "reason": {
+          "enum": ["OUT_OF_STOCK", "CARD_DECLINED", "PROVIDER_UNAVAILABLE", "PROVIDER_ERROR"]
+        },
+        "detail": { "type": "string", "maxLength": 256 }
+      }
+    }
+  }
+}

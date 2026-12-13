@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:faultline:event:OrderCreated:1",
+  "title": "OrderCreated v1",
+  "description": "An order was accepted and is waiting for payment. Topic: orders.created, key: order_id.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_id", "event_type", "occurred_at", "trace_id", "schema_version", "payload"],
+  "properties": {
+    "event_id": { "type": "string", "format": "uuid" },
+    "event_type": { "const": "OrderCreated" },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "trace_id": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+    "schema_version": { "const": 1 },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["order_id", "customer_id", "currency", "total_cents", "items"],
+      "properties": {
+        "order_id": { "type": "string", "format": "uuid" },
+        "customer_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "total_cents": { "type": "integer", "minimum": 1 },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["sku", "quantity", "unit_price_cents"],
+            "properties": {
+              "sku": { "type": "string", "pattern": "^[A-Z0-9-]{3,32}$" },
+              "quantity": { "type": "integer", "minimum": 1, "maximum": 100 },
+              "unit_price_cents": { "type": "integer", "minimum": 1 }
+            }
+          }
+        }
+      }
+    }
+  }
+}
