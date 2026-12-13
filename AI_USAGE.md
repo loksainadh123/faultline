@@ -34,8 +34,16 @@ a private GitHub repo.
    Fixed by running the job with `docker compose run --rm` before starting the
    long-running services. Verified with three warm runs and one cold start.
 
-**Not yet verified:** the CI workflow has not run on GitHub yet (the repo
-hasn't been pushed).
+3. **The CI secret scan never scanned anything.** `gitleaks-action` scans
+   the range `<first pushed commit>^..<last>`. On the first push, the first
+   commit is the repository's root and has no parent, so `git log` failed and
+   gitleaks reported "scanned ~0 bytes" before failing the job. A local
+   full-history scan found no leaks. Fixed by running the pinned gitleaks
+   binary over the whole history in CI. Verified in the CI log: 6 commits
+   scanned, no leaks found.
+
+**Verified in CI (GitHub Actions):** lint, secret scan and the core smoke test
+all pass on `ubuntu-latest`.
 
 ### My review
 
