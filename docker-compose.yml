@@ -128,6 +128,37 @@ services:
       - ./infra/redpanda:/init:ro
     restart: "no"
 
+  # ---------------------------------------------------------------- demo shop
+  order-service:
+    build: ./services/order-service
+    image: faultline/order-service:dev
+    profiles: [core]
+    mem_limit: 384m
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/orders
+      SPRING_DATASOURCE_USERNAME: orders_svc
+      SPRING_DATASOURCE_PASSWORD: ${ORDERS_DB_PASSWORD:?set it in .env}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+      # Small heap, single-threaded GC and C1-only JIT: slower peak performance, much less
+      # memory and faster startup. Right for a laptop, not for production.
+      JAVA_TOOL_OPTIONS: -Xmx256m -XX:+UseSerialGC -XX:TieredStopAtLevel=1
+    ports:
+      - "127.0.0.1:8081:8081"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8081/health/ready"]
+      interval: 5s
+      timeout: 3s
+      start_period: 60s
+      retries: 10
+    # Time for graceful shutdown (in-flight requests, Kafka consumer) before SIGKILL.
+    stop_grace_period: 30s
+
 volumes:
   pgdata:
   redpanda-data:
