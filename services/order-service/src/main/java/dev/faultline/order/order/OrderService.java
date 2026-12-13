@@ -1,0 +1,124 @@
+package dev.faultline.order.order;
+
+import dev.faultline.order.events.EventEnvelope;
+import dev.faultline.order.events.OrderCreatedPayload;
+import dev.faultline.order.outbox.OutboxRepository;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.json.JsonMapper;
+
+@Service
+public class OrderService {
+
+    public static final String ORDERS_CREATED_TOPIC = "orders.created";
+
+    /** One requested line: the client chooses SKU and quantity, never the price. */
+    public record RequestedItem(String sku, int quantity) {}
+
+    private final OrderRepository orders;
+    private final ProductCatalog catalog;
+    private final OutboxRepository outbox;
+    private final JsonMapper json;
+    private final Clock clock;
+
+    public OrderService(
+            OrderRepository orders,
+            ProductCatalog catalog,
+            OutboxRepository outbox,
+            JsonMapper json,
+            Clock clock) {
+        this.orders = orders;
+        this.catalog = catalog;
+        this.outbox = outbox;
+        this.json = json;
+        this.clock = clock;
+    }
+
+    /**
+     * Stores the order and its OrderCreated event in one database transaction. Either both rows are
+     * committed or neither is, so an order can never exist without its event (or the reverse).
+     * Publishing to Kafka happens later, in OutboxRelay.
+     */
+    @Transactional
+    public Order create(String customerId, List<RequestedItem> items, String traceId) {
+        Map<String, Product> products = catalog.findBySkus(distinctSkus(items));
+
+        List<Order.Line> lines = new ArrayList<>();
+        long totalCents = 0;
+        String currency = null;
+        for (RequestedItem item : items) {
+            Product product = products.get(item.sku());
+            if (product == null) {
+                throw new InvalidOrderException("unknown SKU: " + item.sku());
+            }
+            if (currency != null && !currency.equals(product.currency())) {
+                throw new InvalidOrderException("all items must use the same currency");
+            }
+            currency = product.currency();
+            lines.add(
+                    new Order.Line(
+                            lines.size() + 1, item.sku(), item.quantity(), product.priceCents()));
+            // Exact arithmetic: overflow throws instead of silently wrapping to a negative total.
+            totalCents =
+                    Math.addExact(
+                            totalCents, Math.multiplyExact(product.priceCents(), item.quantity()));
+        }
+
+        // Postgres stores microseconds; truncating keeps the event and the row identical.
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        Order order =
+                new Order(
+                        UUID.randomUUID(),
+                        customerId,
+                        OrderStatus.PENDING,
+                        totalCents,
+                        currency,
+                        null,
+                        now,
+                        now,
+                        List.copyOf(lines));
+        orders.insert(order);
+
+        EventEnvelope<OrderCreatedPayload> event =
+                new EventEnvelope<>(
+                        UUID.randomUUID(),
+                        OrderCreatedPayload.EVENT_TYPE,
+                        now,
+                        traceId,
+                        OrderCreatedPayload.SCHEMA_VERSION,
+                        OrderCreatedPayload.from(order));
+        outbox.add(
+                event.eventId(),
+                ORDERS_CREATED_TOPIC,
+                order.id().toString(),
+                json.writeValueAsString(event),
+                now);
+        return order;
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<Order> find(UUID id) {
+        return orders.findById(id);
+    }
+
+    private static Set<String> distinctSkus(List<RequestedItem> items) {
+        Set<String> skus = new HashSet<>();
+        for (RequestedItem item : items) {
+            if (!skus.add(item.sku())) {
+                throw new InvalidOrderException(
+                        "SKU appears more than once, combine the quantities: " + item.sku());
+            }
+        }
+        return skus;
+    }
+}

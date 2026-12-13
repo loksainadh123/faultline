@@ -1,0 +1,5 @@
+# Profile for running in the local Docker stack: trade first-request latency for
+# faster startup and a smaller memory footprint.
+spring:
+  main:
+    lazy-initialization: true

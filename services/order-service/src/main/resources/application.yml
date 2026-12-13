@@ -1,0 +1,70 @@
+# Defaults target a locally running `make up-core`. In Docker, Compose overrides
+# them with environment variables (SPRING_DATASOURCE_URL and so on).
+spring:
+  application:
+    name: order-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/orders
+    username: orders_svc
+    hikari:
+      # Postgres allows 60 connections in total, shared by every service.
+      maximum-pool-size: 5
+  kafka:
+    bootstrap-servers: localhost:19092
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+        # Fail fast when the broker is unreachable: the outbox keeps the event and
+        # the relay retries on its next poll, so long blocking buys nothing.
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
+    consumer:
+      group-id: order-service
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+    listener:
+      # Commit each record's offset only after it was processed (at-least-once).
+      ack-mode: record
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  port: 8081
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        # Liveness deliberately ignores the database: restarting this service
+        # would not fix a database outage, it would only add a restart storm.
+        liveness:
+          include: livenessState
+          additional-path: server:/health/live
+        readiness:
+          include: readinessState,db
+          additional-path: server:/health/ready
+
+logging:
+  structured:
+    format:
+      console: logstash
+
+outbox:
+  relay:
+    poll-interval: 500ms
+    initial-delay: 0s
+    batch-size: 50
+    send-timeout: 5s
+    retention: 24h
