@@ -1,0 +1,30 @@
+# Secrets: never commit. Only the placeholder file is tracked.
+.env
+.env.*
+!.env.example
+
+# Personal planning documents kept next to the repo, not in it
+/*.pdf
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Java
+target/
+
+# Node
+node_modules/
+dist/
