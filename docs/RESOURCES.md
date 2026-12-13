@@ -28,28 +28,52 @@ memory 5228404736 bytes (~4.9 GiB). The stack was idle after `make test`, sample
 Idle numbers say little about load. Phase 1 re-measures with the load generator
 running, which is the number that matters.
 
-## Phase 1: `core` profile (in progress, measured per slice)
+## Phase 1: `core` profile under load (measured)
 
-| Container | `mem_limit` | Measured (idle) | Notes |
-|---|---|---|---|
-| order-service | 384 MiB | 234–242 MiB | Slice 1a, 2026-12-13: 3 samples about 10 s apart, after a few requests. `-Xmx256m`, SerialGC, C1 only; started in 1.6 s |
-| payment-service | 448 MiB | 286 MiB just after start; 317 MiB after the live check | Slice 1b, 2026-12-13, one `docker stats` sample each. Same JVM flags; more than order-service because Lettuce (Redis) adds Netty and Reactor (50 threads vs 36). At 384 MiB it ran at 83% of its limit, so the limit was raised |
-| payment-provider-sim | 96 MiB | 33–34 MiB | Slice 1b, 2026-12-13: one sample standalone, one in the stack. uvicorn, one worker |
-| postgres / redpanda / redis | unchanged | 42 / 145 / 6.5 MiB | Same sample as payment-service, with all six containers running |
-| inventory-service | 128 MiB | 46 MiB | Slice 1c, 2026-12-13, one sample after the live check (3 orders). uvicorn, one worker, pool of up to 5 connections |
-| notification-service | 96 MiB | 45 MiB | Slice 1c, same sample |
-| all 8 long-running core containers | 2,272 MiB of limits | ~903 MiB | Slice 1c, same sample: payment 323, order 243, redpanda 159, inventory 46, notification 45, postgres 45, provider-sim 34, redis 8 MiB |
+Measured 2026-12-13 on the same laptop and OrbStack VM as Phase 0. k6 sent
+2 orders/s for 3 minutes (`make load DURATION=3m`, 361 orders, 0 failed) and
+`make mem` sampled every container 8 times, about 20 s apart, during the run.
+Values are the range seen. The stack had already handled about 400 orders
+before the run, so the JVMs were warm.
 
-The full Phase 1 table, measured with the load generator running, replaces
-this section at the end of the phase.
+| Container | `mem_limit` | Measured under load | CPU | Notes |
+|---|---|---|---|---|
+| payment-service | 448 MiB | 330–332 MiB | 3–10% | `-Xmx256m`, SerialGC, C1 only. Lettuce (Redis) adds Netty and Reactor threads, which is why it is bigger than order-service. At a 384 MiB limit it ran at 83%, so the limit was raised |
+| order-service | 384 MiB | 244–253 MiB | 2–7% | same JVM flags |
+| redpanda | 768 MiB | 145–153 MiB | 2–7% | `--memory=512M` for Seastar; far below it at this rate |
+| inventory-service | 128 MiB | 47–57 MiB | 1–9% | uvicorn, one worker, pool of up to 5 connections |
+| postgres | 256 MiB | 52–55 MiB | 2–7% | four service databases in use |
+| notification-service | 96 MiB | 44–45 MiB | 1–20% | |
+| payment-provider-sim | 96 MiB | 34–43 MiB | 1–21% | 34 MiB in 7 of 8 samples, one spike to 43 MiB |
+| load-generator (k6) | 128 MiB | 13–14 MiB | 1–2% | only runs during `make load` |
+| redis | 96 MiB | 6–8 MiB | 0–3% | short-lived per-order locks only |
+| redpanda-init | 64 MiB | — | — | one-shot job |
+| **Total** | **2,464 MiB** | **922–952 MiB** | | sum of the 9 running containers in each sample |
+
+The CPU column is per-sample `docker stats` CPU and spikes with whatever
+happened in that second; it is a rough indication, not a profile.
+
+What this says:
+
+- `core` uses about 0.9 GiB at this load against 2.4 GiB of limits, well
+  inside the ~3.5 GB budget. That leaves room to add `obs` in Phase 2.
+- The JVMs hold most of the memory, and their usage is nearly flat under load:
+  heap is capped by `-Xmx` and the rest is metaspace, threads and code cache.
+- payment-service is the tightest at about 74% of its limit. It is the first
+  limit to revisit if Phase 2's OpenTelemetry agent adds overhead.
+- The Python services stay under 60 MiB each. payment-provider-sim keeps its
+  idempotency keys in memory, but bounded at 50,000 (oldest dropped first),
+  so it can't grow without limit.
+- This is 2 orders/s on a laptop. It shows the stack fits, not how fast it is.
 
 ## Planned budget for later phases (not measured yet)
 
 These are planning limits, replaced by measurements as each phase lands.
+Phase 1 has landed; its row now points to the measured table.
 
 | Profile | Containers | Planned limits |
 |---|---|---|
-| core (Phase 1) | infra above + order, payment (JVM, ~384 MiB each), inventory, notification, provider-sim (~128 MiB each), k6 (~128 MiB) | ~2.4 GiB |
+| core (Phase 1) | measured above | 2,464 MiB (2.4 GiB) |
 | obs (Phase 2) | OTel Collector, Prometheus, Loki, Tempo, Grafana, Alertmanager | ~1.0 GiB |
 | chaos (Phase 3) | Toxiproxy, fault injector | ~0.2 GiB |
 | agent (Phases 4–7) | MCP server, agent, console | ~0.5 GiB |
