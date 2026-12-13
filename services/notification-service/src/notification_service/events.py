@@ -1,6 +1,8 @@
 """Reading PaymentSucceeded / PaymentFailed v1 (contracts/schemas/payment-*.v1.schema.json).
 
 Tolerant reader: only the fields this service uses are read, and unknown fields are ignored.
+The trace comes from the record's traceparent header (telemetry.consumer_span), so the body's
+trace_id isn't read.
 """
 
 import json
@@ -21,7 +23,6 @@ class PaymentResult:
     amount_cents: int
     currency: str
     reason: str | None
-    trace_id: str | None
 
 
 _EVENT_TYPES = {"PaymentSucceeded": True, "PaymentFailed": False}
@@ -47,7 +48,6 @@ def parse_payment_event(value: bytes | None) -> PaymentResult:
     # bool is a subclass of int in Python, so exclude it explicitly.
     if not isinstance(amount, int) or isinstance(amount, bool) or amount <= 0:
         raise InvalidEventError("missing or invalid amount_cents")
-    trace_id = root.get("trace_id")
     return PaymentResult(
         event_id=_uuid(root, "event_id"),
         order_id=_uuid(payload, "order_id"),
@@ -55,7 +55,6 @@ def parse_payment_event(value: bytes | None) -> PaymentResult:
         amount_cents=amount,
         currency=_text(payload, "currency"),
         reason=None if succeeded else _text(payload, "reason"),
-        trace_id=trace_id if isinstance(trace_id, str) else None,
     )
 
 

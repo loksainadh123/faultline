@@ -10,7 +10,7 @@ from collections.abc import AsyncIterator
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
-from notification_service import consumer, db
+from notification_service import consumer, db, metrics, telemetry
 from notification_service.config import Settings
 from notification_service.logging_setup import configure_logging
 
@@ -18,7 +18,8 @@ from notification_service.logging_setup import configure_logging
 def create_app(settings: Settings | None = None) -> FastAPI:
     """App factory; tests pass their own settings."""
     settings = settings or Settings.from_env()
-    pool = db.create_pool(settings)
+    tracing = telemetry.create_tracer_provider(settings)
+    pool = db.create_pool(settings, configure=telemetry.instrument_connection(tracing))
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -26,7 +27,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await db.apply_schema(pool)
         kafka = consumer.create_consumer(settings)
         await kafka.start()
-        task = asyncio.create_task(consumer.run(kafka, pool), name="payment-events")
+        task = asyncio.create_task(consumer.run(kafka, pool, tracing), name="payment-events")
         app.state.consumer_task = task
         try:
             yield
@@ -37,8 +38,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await task
             await kafka.stop()
             await pool.close()
+            tracing.shutdown()  # flushes spans still waiting in the export batch
 
     app = FastAPI(title="notification-service", lifespan=lifespan)
+    app.state.tracer_provider = tracing
+    app.state.consumer_task = None
+    metrics.instrument_app(app)
+    metrics.register_collectors(pool)
+    metrics.CONSUMER_RUNNING.set_function(lambda: 0.0 if _consumer_died(app) else 1.0)
 
     @app.get("/health/live")
     async def live() -> JSONResponse:

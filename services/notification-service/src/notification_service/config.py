@@ -17,6 +17,9 @@ class Settings(BaseModel):
     db_pool_max: int = Field(default=5, ge=1, le=20)
     kafka_bootstrap_servers: str = "localhost:19092"
     kafka_group_id: str = "notification-service"
+    # Spans go to the OpenTelemetry Collector only when the obs profile runs.
+    traces_export_enabled: bool = False
+    otlp_traces_endpoint: str = "http://localhost:4318/v1/traces"
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -32,4 +35,9 @@ class Settings(BaseModel):
                 "KAFKA_BOOTSTRAP_SERVERS", defaults.kafka_bootstrap_servers
             ),
             kafka_group_id=os.environ.get("KAFKA_GROUP_ID", defaults.kafka_group_id),
+            traces_export_enabled=os.environ.get("TRACES_EXPORT_ENABLED", "false").lower()
+            == "true",
+            otlp_traces_endpoint=os.environ.get(
+                "OTLP_TRACES_ENDPOINT", defaults.otlp_traces_endpoint
+            ),
         )

@@ -31,7 +31,6 @@ def test_parses_payment_succeeded() -> None:
     assert outcome.order_id == uuid.UUID(EXAMPLE_ORDER_ID)
     assert (outcome.amount_cents, outcome.currency) == (5497, "USD")
     assert outcome.reason is None
-    assert outcome.trace_id == "4bf92f3577b34da6a3ce929d0e0e4736"
 
 
 def test_parses_payment_failed() -> None:

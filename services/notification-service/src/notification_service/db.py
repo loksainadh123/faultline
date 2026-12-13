@@ -1,7 +1,10 @@
 """Connection pool and schema setup (plain SQL with psycopg 3, no ORM)."""
 
+from collections.abc import Awaitable, Callable
 from importlib.resources import files
+from typing import Any
 
+from psycopg import AsyncConnection
 from psycopg.conninfo import make_conninfo
 from psycopg_pool import AsyncConnectionPool
 
@@ -23,10 +26,19 @@ def conninfo(settings: Settings) -> str:
     )
 
 
-def create_pool(settings: Settings) -> AsyncConnectionPool:
+def create_pool(
+    settings: Settings,
+    configure: Callable[[AsyncConnection[Any]], Awaitable[None]] | None = None,
+) -> AsyncConnectionPool:
+    """`configure` runs on every new connection (used to add query tracing)."""
     # open=False: the pool is opened in the app's lifespan, inside the running event loop.
     return AsyncConnectionPool(
-        conninfo(settings), min_size=1, max_size=settings.db_pool_max, open=False, timeout=5
+        conninfo(settings),
+        min_size=1,
+        max_size=settings.db_pool_max,
+        open=False,
+        timeout=5,
+        configure=configure,
     )
 
 

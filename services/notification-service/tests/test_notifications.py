@@ -16,7 +16,6 @@ def result(amount_cents: int, *, succeeded: bool = True) -> PaymentResult:
         amount_cents=amount_cents,
         currency="USD",
         reason=None if succeeded else "CARD_DECLINED",
-        trace_id=None,
     )
 
 

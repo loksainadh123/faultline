@@ -1,9 +1,15 @@
-"""One JSON object per log line, so Loki (Phase 2) can index fields without regex parsing."""
+"""One JSON object per log line, so Loki can index fields without regex parsing.
+
+Each line carries the current trace_id and span_id (same field names as the Java services),
+which links a log line to its trace in Tempo.
+"""
 
 import json
 import logging
 from datetime import UTC, datetime
 from typing import Any
+
+from opentelemetry import trace
 
 # Attributes every LogRecord has; anything else was passed via `extra=` and is ours to emit.
 _STANDARD_ATTRS = set(vars(logging.makeLogRecord({}))) | {"message", "asctime"}
@@ -17,6 +23,10 @@ class JsonFormatter(logging.Formatter):
             "logger_name": record.name,
             "message": record.getMessage(),
         }
+        span = trace.get_current_span().get_span_context()
+        if span.is_valid:
+            entry["trace_id"] = trace.format_trace_id(span.trace_id)
+            entry["span_id"] = trace.format_span_id(span.span_id)
         entry.update(
             {key: value for key, value in vars(record).items() if key not in _STANDARD_ATTRS}
         )
