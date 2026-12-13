@@ -6,6 +6,7 @@ SHELL := /bin/bash
 
 COMPOSE := docker compose
 CORE := $(COMPOSE) --profile core
+OBS := $(COMPOSE) --profile core --profile obs
 # "*" enables every profile, so down/logs also reach services from later phases.
 ALL := $(COMPOSE) --profile '*'
 SHELL_SCRIPTS := $(wildcard scripts/*.sh infra/*/*.sh infra/*/*/*.sh)
@@ -16,7 +17,7 @@ PYTHON_SERVICES := payment-provider-sim inventory-service notification-service
 # Testcontainers reuse keeps test databases/brokers running between test runs.
 MVN_ENV := MAVEN_OPTS="-Xmx512m" TESTCONTAINERS_REUSE_ENABLE=true
 
-.PHONY: help env-check up-core load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification test-e2e fmt lint
+.PHONY: help env-check up-core up-obs load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification test-e2e test-obs fmt lint
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -32,6 +33,13 @@ env-check:
 up-core: env-check ## Create topics, build and start the core stack, wait until healthy
 	$(CORE) run --rm redpanda-init
 	$(CORE) up -d --wait --build --scale redpanda-init=0 --scale load-generator=0
+
+# The core stack plus observability. Services export traces only here; a later
+# `make up-core` recreates them with export off (obs containers keep running
+# until `make down`).
+up-obs: env-check ## Core stack plus collector, Prometheus, Loki, Tempo and Grafana (http://localhost:3000)
+	$(CORE) run --rm redpanda-init
+	TRACES_EXPORT_ENABLED=true $(OBS) up -d --wait --build --scale redpanda-init=0 --scale load-generator=0
 
 # Load against the running stack; override with e.g. `make load RATE=5 DURATION=3m`.
 RATE ?= 2
@@ -74,6 +82,9 @@ test-infra: env-check ## Smoke-test the running core stack (run `make up-core` f
 
 test-e2e: env-check ## Follow one order through every service, check nothing is stuck (stack must be up)
 	./scripts/smoke-e2e.sh
+
+test-obs: env-check ## Follow one order through traces, logs and metrics; run every dashboard query (run `make up-obs` first)
+	./scripts/smoke-obs.sh
 
 fmt: ## Format code
 	@for s in $(JAVA_SERVICES); do (cd services/$$s && MAVEN_OPTS="-Xmx512m" ./mvnw -B -q spotless:apply) || exit 1; done

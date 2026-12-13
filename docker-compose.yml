@@ -2,7 +2,7 @@
 # every container has an explicit mem_limit, and services are grouped into
 # profiles so only the current task's slice runs. Budget: docs/RESOURCES.md.
 #
-# Profiles: core (this phase). obs, chaos and agent arrive in later phases.
+# Profiles: core (demo shop), obs (Phase 2). chaos and agent arrive in later phases.
 # Host ports bind to 127.0.0.1 so nothing is reachable from the local network.
 
 name: faultline
@@ -13,12 +13,24 @@ x-tracing-env: &tracing-env
   TRACES_EXPORT_ENABLED: ${TRACES_EXPORT_ENABLED:-false}
   OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
 
+# Logs of the containers that use this are shipped to Loki: the labels option
+# makes Docker tag each line with the Compose service name, which the collector
+# requires (infra/otel-collector/config.yaml). Setting log options replaces the
+# daemon's, so rotation is set here too: at most 5 x 20 MB per container.
+x-logging: &logging
+  driver: json-file
+  options:
+    labels: com.docker.compose.service
+    max-size: 20m
+    max-file: "5"
+
 services:
   postgres:
     # Official Postgres 17 image with the pgvector extension preinstalled.
     image: pgvector/pgvector:0.8.7-pg17
     profiles: [core]
     mem_limit: 256m
+    logging: *logging
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?set it in .env}
@@ -64,6 +76,7 @@ services:
     image: redis:8.12.2-alpine
     profiles: [core]
     mem_limit: 96m
+    logging: *logging
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?set it in .env}
     # No persistence: Redis holds short-lived data (idempotency keys) only.
@@ -92,6 +105,7 @@ services:
     image: docker.redpanda.com/redpandadata/redpanda:v26.3.2
     profiles: [core]
     mem_limit: 768m
+    logging: *logging
     command:
       - redpanda
       - start
@@ -140,6 +154,7 @@ services:
     image: faultline/order-service:dev
     profiles: [core]
     mem_limit: 384m
+    logging: *logging
     depends_on:
       postgres:
         condition: service_healthy
@@ -173,6 +188,7 @@ services:
     # More than order-service: Lettuce (Redis) brings Netty and Reactor, and their
     # extra threads and classes. Measured ~317 MiB after the slice 1b live check.
     mem_limit: 448m
+    logging: *logging
     depends_on:
       postgres:
         condition: service_healthy
@@ -228,6 +244,7 @@ services:
     image: faultline/inventory-service:dev
     profiles: [core]
     mem_limit: 128m
+    logging: *logging
     depends_on:
       postgres:
         condition: service_healthy
@@ -255,6 +272,7 @@ services:
     image: faultline/notification-service:dev
     profiles: [core]
     mem_limit: 96m
+    logging: *logging
     depends_on:
       postgres:
         condition: service_healthy
@@ -290,6 +308,110 @@ services:
     command: ["run", "/scripts/orders.js"]
     restart: "no"
 
+  # ------------------------------------------------------------ observability
+  # `make up-obs` starts these with the core stack. Only Grafana, Prometheus,
+  # Loki and Tempo publish ports (127.0.0.1), for the browser and the smoke test.
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    profiles: [obs]
+    mem_limit: 160m
+    # Root, to read the log files Docker writes (owned by root). The mount is
+    # read-only and the config opens only */*-json.log.
+    user: "0"
+    volumes:
+      - ./infra/otel-collector/config.yaml:/etc/otelcol-contrib/config.yaml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+    depends_on:
+      - loki
+      - tempo
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    profiles: [obs]
+    mem_limit: 256m
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # A day is enough to investigate today's incidents and keeps the disk small.
+      - --storage.tsdb.retention.time=1d
+      # Keeps the trace IDs the Java services attach to histogram samples.
+      - --enable-feature=exemplar-storage
+    volumes:
+      - ./infra/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9090/-/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Loki and Tempo images have no shell or HTTP client, so no healthcheck; the
+  # smoke test checks their /ready endpoints from the host.
+  loki:
+    image: grafana/loki:3.7.11
+    profiles: [obs]
+    mem_limit: 192m
+    command: ["-config.file=/etc/loki/config.yaml"]
+    volumes:
+      - ./infra/loki/config.yaml:/etc/loki/config.yaml:ro
+      - loki-data:/loki
+    ports:
+      - "127.0.0.1:3100:3100"
+
+  tempo:
+    image: grafana/tempo:3.1.2
+    profiles: [obs]
+    mem_limit: 256m
+    command: ["-config.file=/etc/tempo/config.yaml"]
+    volumes:
+      - ./infra/tempo/config.yaml:/etc/tempo/config.yaml:ro
+      - tempo-data:/var/tempo
+    ports:
+      - "127.0.0.1:3200:3200"
+
+  grafana:
+    image: grafana/grafana:13.3.3
+    profiles: [obs]
+    # 192m was planned; measured up to 168 MiB with dashboards being queried, too
+    # close to be OOM-killed while someone browses.
+    mem_limit: 256m
+    depends_on:
+      - prometheus
+      - loki
+      - tempo
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set it in .env}
+      # Dashboards open without logging in (read-only); changing anything needs
+      # the admin password. The port is bound to 127.0.0.1 only.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      # No calls home and no plugin downloads at startup.
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    volumes:
+      # Only the two kinds we provision; the image's other (empty) folders stay.
+      - ./infra/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./infra/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./infra/grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
 volumes:
   pgdata:
   redpanda-data:
+  prometheus-data:
+  loki-data:
+  tempo-data:
+  grafana-data:

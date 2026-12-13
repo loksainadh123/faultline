@@ -1,0 +1,55 @@
+# Loki 3, single process, local disk. Starts from the image's local-config.yaml
+# and adds retention, small caches for a 192 MiB container, and no phoning home.
+#
+# Logs arrive from the collector over OTLP (/otlp). Loki turns the resource
+# attribute service.name into the index label service_name; the record's trace
+# and span IDs become structured metadata (trace_id, span_id), not labels, so
+# they don't multiply streams.
+
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+  log_level: warn
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+
+schema_config:
+  configs:
+    - from: 2020-10-24
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+limits_config:
+  retention_period: 24h
+
+# Retention is applied by the compactor; it deletes chunks older than the
+# retention period.
+compactor:
+  working_directory: /loki/compactor
+  retention_enabled: true
+  delete_request_store: filesystem
+
+query_range:
+  results_cache:
+    cache:
+      embedded_cache:
+        enabled: true
+        max_size_mb: 16
+
+analytics:
+  reporting_enabled: false

@@ -1,0 +1,38 @@
+# Tempo 3, monolithic (-target=all, the default): one process, local disk, no
+# Kafka. The local backend is for development only, which is what this is.
+
+server:
+  http_listen_port: 3200
+  log_level: warn
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        # Receivers default to localhost; the collector reaches Tempo over the
+        # Compose network. No host port is published for these.
+        grpc:
+          endpoint: 0.0.0.0:4317
+
+storage:
+  trace:
+    backend: local
+    wal:
+      path: /var/tempo/wal
+    local:
+      path: /var/tempo/blocks
+
+usage_report:
+  reporting_enabled: false
+
+# Keep traces for 24 h (default 14 days), like Prometheus and Loki: enough to
+# investigate today's incidents on a laptop disk. In Tempo 3 the scheduler and
+# the worker each carry a copy of the compaction settings; keep them equal.
+backend_scheduler:
+  provider:
+    compaction:
+      compaction:
+        block_retention: 24h
+backend_worker:
+  compaction:
+    block_retention: 24h
