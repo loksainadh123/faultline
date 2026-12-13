@@ -97,6 +97,8 @@ async def test_an_http_request_continues_the_callers_trace_into_its_queries(
     queries = [s for s in ours if s.kind == SpanKind.CLIENT]
     assert queries, "SQL queries should be spans in the request's trace"
     assert all(parent_id(q) == span_id(server[0]) for q in queries)
+    # Only the request and its queries: no ASGI send/receive spans.
+    assert {s.kind for s in ours} == {SpanKind.SERVER, SpanKind.CLIENT}
 
 
 async def test_health_checks_make_no_traces(traced: Traced, spans: InMemorySpanExporter) -> None:

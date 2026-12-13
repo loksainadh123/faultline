@@ -76,8 +76,13 @@ def create_tracer_provider(settings: Settings) -> TracerProvider:
 
 def instrument_app(app: FastAPI, provider: TracerProvider) -> None:
     # Health checks and scrapes run every few seconds and would bury the real traces.
+    # The ASGI "http receive"/"http send" spans time reading the body and writing the
+    # response, two near-zero spans per request: left out.
     FastAPIInstrumentor.instrument_app(
-        app, tracer_provider=provider, excluded_urls="health/.*,metrics"
+        app,
+        tracer_provider=provider,
+        excluded_urls="health/.*,metrics",
+        exclude_spans=["receive", "send"],
     )
 
 
