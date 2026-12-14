@@ -15,7 +15,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from inventory_service import consumer, db, metrics, reservations, telemetry
+from inventory_service import consumer, db, metrics, reservations, stock_checks, telemetry
 from inventory_service.config import Settings
 from inventory_service.flags import FeatureFlags
 from inventory_service.logging_setup import configure_logging
@@ -93,6 +93,7 @@ def create_app(settings: Settings | None = None, *, consume: bool = True) -> Fas
     @app.post("/reservations")
     async def reserve(request: ReservationRequest) -> JSONResponse:
         items = [Item(line.sku, line.quantity) for line in request.items]
+        await stock_checks.before_reservation(flags, pool, [i.sku for i in items])
         try:
             outcome = await reservations.reserve(pool, request.order_id, items)
         except reservations.UnknownSkuError as e:

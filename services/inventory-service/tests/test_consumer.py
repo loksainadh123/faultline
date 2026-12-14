@@ -153,11 +153,13 @@ async def test_a_transient_failure_is_retried_not_skipped(
     assert calls == [b"{}", b"{}", b"{}"]
 
 
-class _RebalancedConsumer:
-    """Yields two messages; committing the first fails as after a rebalance."""
+class _FakeConsumer:
+    """Yields the given messages; with lose_first_commit, committing the first one fails as it
+    does after a rebalance."""
 
-    def __init__(self, records: list[ConsumerRecord]) -> None:
+    def __init__(self, records: list[ConsumerRecord], *, lose_first_commit: bool) -> None:
         self.records = records
+        self.lose_first_commit = lose_first_commit
         self.committed: list[int] = []
 
     def __aiter__(self) -> AsyncIterator[ConsumerRecord]:
@@ -169,7 +171,7 @@ class _RebalancedConsumer:
 
     async def commit(self, offsets: dict[TopicPartition, int]) -> None:
         [offset] = offsets.values()
-        if not self.committed and offset == 1:
+        if self.lose_first_commit and not self.committed:
             self.committed.append(-1)
             raise CommitFailedError("group rebalanced")
         self.committed.append(offset)
@@ -200,7 +202,7 @@ async def test_a_commit_lost_to_a_rebalance_does_not_stop_the_consumer(
         )
         for offset, value in [(0, b"first"), (1, b"second")]
     ]
-    fake = _RebalancedConsumer(records)
+    fake = _FakeConsumer(records, lose_first_commit=True)
 
     await consumer._consume(fake, pool=None, tracing=TracerProvider())  # type: ignore[arg-type]
 
