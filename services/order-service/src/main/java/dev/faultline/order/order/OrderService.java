@@ -2,6 +2,7 @@ package dev.faultline.order.order;
 
 import dev.faultline.order.events.EventEnvelope;
 import dev.faultline.order.events.OrderCreatedPayload;
+import dev.faultline.order.flags.FeatureFlags;
 import dev.faultline.order.outbox.OutboxRepository;
 import dev.faultline.order.trace.CurrentTrace;
 import java.time.Clock;
@@ -31,6 +32,7 @@ public class OrderService {
     private final OutboxRepository outbox;
     private final JsonMapper json;
     private final CurrentTrace currentTrace;
+    private final FeatureFlags flags;
     private final Clock clock;
 
     public OrderService(
@@ -39,12 +41,14 @@ public class OrderService {
             OutboxRepository outbox,
             JsonMapper json,
             CurrentTrace currentTrace,
+            FeatureFlags flags,
             Clock clock) {
         this.orders = orders;
         this.catalog = catalog;
         this.outbox = outbox;
         this.json = json;
         this.currentTrace = currentTrace;
+        this.flags = flags;
         this.clock = clock;
     }
 
@@ -100,7 +104,7 @@ public class OrderService {
                         OrderCreatedPayload.EVENT_TYPE,
                         now,
                         currentTrace.traceId(),
-                        OrderCreatedPayload.SCHEMA_VERSION,
+                        schemaVersion(),
                         OrderCreatedPayload.from(order));
         outbox.add(
                 event.eventId(),
@@ -110,6 +114,16 @@ public class OrderService {
                 currentTrace.propagationHeaders(),
                 now);
         return order;
+    }
+
+    /**
+     * The {@code order_events_v2} flag announces events as schema version 2, which no consumer
+     * supports yet: payment-service rejects each one as a poison message and dead-letters it. A
+     * planted mistake for the fault injector's poison-messages scenario (chaos/scenarios), like a
+     * producer upgraded before its consumers. Off everywhere else.
+     */
+    private int schemaVersion() {
+        return flags.isOn("order_events_v2") ? 2 : OrderCreatedPayload.SCHEMA_VERSION;
     }
 
     @Transactional(readOnly = true)

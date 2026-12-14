@@ -1,6 +1,11 @@
 package dev.faultline.order.support;
 
+import dev.faultline.order.flags.FeatureFlags;
 import dev.faultline.order.outbox.OutboxRepository;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -12,6 +17,7 @@ import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.serialization.StringDeserializer;
+import org.junit.jupiter.api.AfterEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfigureMetrics;
 import org.springframework.boot.micrometer.tracing.test.autoconfigure.AutoConfigureTracing;
@@ -67,8 +73,16 @@ public abstract class IntegrationTest {
             new RedpandaContainer("docker.redpanda.com/redpandadata/redpanda:v26.3.2")
                     .withReuse(true);
 
+    /** This JVM's own flags file; absent (no flags) unless a test sets some. */
+    private static final Path FLAGS_FILE;
+
     static {
         Startables.deepStart(POSTGRES, REDPANDA).join();
+        try {
+            FLAGS_FILE = Files.createTempDirectory("order-flags").resolve("flags.json");
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     @DynamicPropertySource
@@ -77,6 +91,7 @@ public abstract class IntegrationTest {
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
         registry.add("spring.kafka.bootstrap-servers", REDPANDA::getBootstrapServers);
+        registry.add("faultline.flags.file", FLAGS_FILE::toString);
     }
 
     /** Topics are created explicitly, as infra/redpanda/create-topics.sh does for the stack. */
@@ -103,6 +118,19 @@ public abstract class IntegrationTest {
     @MockitoSpyBean protected OutboxRepository outboxRepository;
 
     @Autowired protected JdbcClient jdbc;
+    @Autowired private FeatureFlags flags;
+
+    /** Writes the flags file and applies it at once, as the service would within a second. */
+    protected void setFlags(String json) throws IOException {
+        Files.writeString(FLAGS_FILE, json);
+        flags.reload();
+    }
+
+    @AfterEach
+    void clearFlags() throws IOException {
+        Files.deleteIfExists(FLAGS_FILE);
+        flags.reload();
+    }
 
     /** Reads a topic from the beginning until a record matches, or fails after the timeout. */
     protected Optional<ConsumerRecord<String, String>> findRecord(

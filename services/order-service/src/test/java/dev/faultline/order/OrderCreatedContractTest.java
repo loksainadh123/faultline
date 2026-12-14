@@ -45,6 +45,21 @@ class OrderCreatedContractTest extends IntegrationTest {
     }
 
     @Test
+    void withOrderEventsV2TheEventNoLongerMatchesV1() throws Exception {
+        setFlags("{\"order_events_v2\": true}");
+
+        Order order = orderService.create("customer-v2", List.of(new RequestedItem("SKU-0001", 1)));
+
+        String payload =
+                jdbc.sql("SELECT payload::text FROM outbox WHERE message_key = :key")
+                        .param("key", order.id().toString())
+                        .query(String.class)
+                        .single();
+        assertThat(payload).contains("\"schema_version\": 2");
+        assertThat(Contracts.validate(SCHEMA, payload)).isNotEmpty();
+    }
+
+    @Test
     void exampleMatchesTheSchema() {
         assertThat(Contracts.validate(SCHEMA, Contracts.example("order-created.v1.json")))
                 .isEmpty();

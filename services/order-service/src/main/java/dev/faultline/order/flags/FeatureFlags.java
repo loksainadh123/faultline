@@ -62,10 +62,13 @@ public class FeatureFlags {
                 : fallback;
     }
 
+    /**
+     * Re-reads the file if it changed. Runs every second; tests call it to apply a change at once.
+     */
     // Polling the modification time is simpler and more portable than a WatchService, which
     // doesn't see changes made outside the Docker VM on every kind of bind mount.
     @Scheduled(fixedDelayString = "${faultline.flags.reload-interval:PT1S}")
-    synchronized void reload() {
+    public synchronized void reload() {
         FileVersion current;
         try {
             current = FileVersion.of(file);
