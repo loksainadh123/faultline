@@ -120,3 +120,79 @@ suite, and the core smoke test all pass on `ubuntu-latest`.
 
 _To fill in: which files I read line by line, what I questioned or changed,
 anything I didn't understand at first and how I resolved it._
+
+## Phase 2: Observability (2026-12-13 to 2026-12-14)
+
+### AI's account
+
+**What the AI did:** proposed the Phase 2 plan in four slices (2a instrument
+the services; 2b collector, Prometheus, Loki, Tempo, Grafana and dashboards;
+2c alerts, Alertmanager, deploy log, CI; 2d measurements and docs) and stopped
+for my review after each. It wrote the instrumentation and its tests, the
+collector, Prometheus, Loki, Tempo, Alertmanager and Grafana configs, the
+three dashboards, six alert rules with promtool tests, `deploy.sh`, the smoke
+scripts, CI jobs, ADR 0006 and these notes. It ran mutation checks on the
+infrastructure too (remove the code behind a guarantee or break a config,
+confirm a test fails, restore), and measured memory under load four times.
+
+**What I decided:** the Spring Boot OpenTelemetry starter instead of the Java
+agent, pull metrics, logs from Docker's files, 100% sampling (ADR 0006);
+approving the OpenTelemetry, Micrometer and Prometheus libraries and the six
+images; pushing only after reviewing each slice.
+
+**Bugs found in AI-generated code during this phase:**
+
+1. **Wrong trace flags in a test (2a).** A test expected `traceparent` flags
+   `01`; OpenTelemetry sends `03` (sampled plus W3C level 2 "random trace
+   ID"). The test now accepts any flags and checks the trace ID.
+2. **Test read timeout too short (2a).** The first call in the full
+   payment-service suite took just over 500 ms under load. Raised to 1 s.
+3. **The Python sampler never matched (2a).** It filtered on database
+   attributes, but the psycopg instrumentation sets them after the sampler
+   runs. It now drops root CLIENT spans instead.
+4. **Memory gauge counted page cache (2a).** `memory.current` showed a healthy
+   JVM at 97% of its limit. All four services now report the working set,
+   like `docker stats`.
+5. **Tests assumed a label order (2a).** prometheus_client sorts labels
+   differently than the test expected. Tests now parse the exposition format.
+6. **Java traced its own health checks and scrapes (2b).** About 20 junk
+   traces a minute. Fixed with an `ObservationPredicate`; removing it brought
+   11 such traces back in a live run.
+7. **Long log lines arrived in pieces (2b).** Docker splits lines over 16 KiB
+   and the collector's `container` parser doesn't join them. Added a
+   `recombine` step, tested with a 20 KB line.
+8. **A smoke check counted old traces (2b).** Tempo's search time range
+   selects whole blocks, so "no health-check traces since startup" saw traces
+   from before a rebuild. The script now compares each trace's start time.
+9. **Exemplar check was flaky (2b).** Exemplars are sampled, so a specific
+   request may have none. The check now follows the latest exemplar.
+10. **Edited configs didn't take effect (2c).** Prometheus kept its old
+    config (no alert rules), because Compose doesn't restart a container when
+    a bind-mounted file changes. `make up-obs` now restarts the obs services.
+11. **An alert test passed with the rule broken (2c).** Not counting the
+    Python consumers' `invalid` outcome still passed the tests. Tests were
+    strengthened until that mutation and a 4% threshold both failed them.
+12. **Deploy test counted rows from the previous run (2c).** It compared
+    against a start time in whole seconds; two quick runs overlapped. It now
+    compares row ids.
+13. **Loki silently dropped every log in CI (2c).** The images filled the
+    runner's disk past 90%, where Loki's WAL rejects writes with HTTP 503.
+    Fixed by freeing disk in the CI job (`f905295`).
+14. **Grafana lived at its memory limit (2b, 2d).** First raised from 192m to
+    256m, then measured hitting 256m thousands of times. The AI's first two
+    fixes, `GOMEMLIMIT` and disabling unused plugins, changed nothing when
+    measured and were reverted; the limit went to 320m.
+
+**A process slip:** while checking the Compose config, the AI printed the
+resolved config to its own command output, which included the local Grafana
+admin password from `.env`. Nothing was committed; the password is local-only
+(127.0.0.1) and can be rotated.
+
+**Verified in CI (GitHub Actions):** lint, secret scan, one job per service
+suite, promtool alert tests, and the full stack smoke test (`core` + `obs`,
+including alert delivery and the deploy log) pass on `ubuntu-latest`.
+
+### My review
+
+_To fill in: which files I read line by line, what I questioned or changed,
+anything I didn't understand at first and how I resolved it._
