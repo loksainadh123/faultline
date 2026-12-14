@@ -17,6 +17,8 @@ from notification_service.logging_setup import configure_logging
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     """App factory; tests pass their own settings."""
+    # First, so that what happens while the app is built (reading the flags) is logged too.
+    configure_logging()
     settings = settings or Settings.from_env()
     tracing = telemetry.create_tracer_provider(settings)
     pool = db.create_pool(settings, configure=telemetry.instrument_connection(tracing))
@@ -66,7 +68,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return JSONResponse({"status": "DOWN", "reason": repr(e)}, status_code=503)
         return JSONResponse({"status": "UP"})
 
-    configure_logging()
     return app
 
 

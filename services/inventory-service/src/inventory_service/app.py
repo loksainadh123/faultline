@@ -45,6 +45,8 @@ class ReservationRequest(BaseModel):
 
 def create_app(settings: Settings | None = None, *, consume: bool = True) -> FastAPI:
     """App factory. Tests pass their own settings, and consume=False to test the API alone."""
+    # First, so that what happens while the app is built (reading the flags) is logged too.
+    configure_logging()
     settings = settings or Settings.from_env()
     tracing = telemetry.create_tracer_provider(settings)
     pool = db.create_pool(settings, configure=telemetry.instrument_connection(tracing))
@@ -125,7 +127,6 @@ def create_app(settings: Settings | None = None, *, consume: bool = True) -> Fas
             return JSONResponse({"status": "DOWN", "reason": repr(e)}, status_code=503)
         return JSONResponse({"status": "UP"})
 
-    configure_logging()
     return app
 
 
