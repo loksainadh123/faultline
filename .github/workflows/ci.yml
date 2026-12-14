@@ -111,7 +111,8 @@ jobs:
       - run: make test-rules
 
   # Builds the service images and runs the core stack plus observability on the
-  # runner, then checks it end to end: telemetry, alert delivery, deploy log.
+  # runner, then checks it end to end: telemetry, alert delivery, deploy log, and
+  # the chaos mode wiring.
   smoke-stack:
     needs: lint
     runs-on: ubuntu-latest
@@ -138,10 +139,13 @@ jobs:
       - run: make test-obs
       - run: make test-alerts
       - run: make test-deploy
+      # Chaos mode last: the same stack with Toxiproxy in three dependency paths.
+      - run: make up-chaos
+      - run: make test-chaos-wiring
       - run: make mem
         if: always()
       - name: Container logs on failure
         if: failure()
-        run: docker compose --profile core --profile obs logs --no-color
+        run: docker compose -f docker-compose.yml -f docker-compose.chaos.yml --profile '*' logs --no-color
       - run: make down
         if: always()
