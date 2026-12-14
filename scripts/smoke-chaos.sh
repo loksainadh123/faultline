@@ -54,6 +54,7 @@ echo "Toxiproxy"
 id=$($CHAOS ps -q toxiproxy)
 limit=$(docker inspect -f '{{.HostConfig.Memory}}' "$id" 2>/dev/null || echo 0)
 expect_ok "toxiproxy has a mem_limit (${limit} bytes)" test "$limit" -gt 0
+expect_eq "toxiproxy cannot swap" "$limit" "$(docker inspect -f '{{.HostConfig.MemorySwap}}' "$id" 2>/dev/null)"
 expect_eq "toxiproxy publishes only its API, on 127.0.0.1" "127.0.0.1:8474" \
   "$(docker port "$id" | sed 's/.*-> //' | sort -u | tr '\n' ' ' | sed 's/ $//')"
 expect_eq "three proxies, all enabled" "inventory-db=True orders-db=True redis=True" \

@@ -63,6 +63,8 @@ for id in $(dc ps -q); do
   name=$(docker inspect -f '{{.Name}}' "$id")
   limit=$(docker inspect -f '{{.HostConfig.Memory}}' "$id")
   expect_ok "${name#/} has a mem_limit (${limit} bytes)" test "$limit" -gt 0
+  # Memory plus swap equal to the limit: no swap, so the limit is a hard cap (ADR 0008).
+  expect_eq "${name#/} cannot swap" "$limit" "$(docker inspect -f '{{.HostConfig.MemorySwap}}' "$id")"
 done
 
 finish

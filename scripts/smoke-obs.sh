@@ -84,6 +84,7 @@ for svc in otel-collector prometheus alertmanager loki tempo grafana; do
   id=$(docker compose --profile obs ps -q "$svc")
   limit=$(docker inspect -f '{{.HostConfig.Memory}}' "$id" 2>/dev/null || echo 0)
   expect_ok "$svc has a mem_limit (${limit} bytes)" test "$limit" -gt 0
+  expect_eq "$svc cannot swap" "$limit" "$(docker inspect -f '{{.HostConfig.MemorySwap}}' "$id" 2>/dev/null)"
   # Every published port must be on 127.0.0.1, never on all interfaces.
   exposed=$(docker port "$id" 2>/dev/null | grep -v ' -> 127\.0\.0\.1:' || true)
   expect_eq "$svc publishes ports on 127.0.0.1 only" "" "$exposed"

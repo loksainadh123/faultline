@@ -1,6 +1,8 @@
 # Faultline local stack. Tuned for an 8 GB laptop (Docker capped at ~5 GB):
 # every container has an explicit mem_limit, and services are grouped into
 # profiles so only the current task's slice runs. Budget: docs/RESOURCES.md.
+# memswap_limit equals mem_limit everywhere: Docker otherwise lets a container
+# swap as much again as its limit, and the limit would not be a cap (ADR 0008).
 #
 # Profiles: core (demo shop), obs (Phase 2). chaos and agent arrive in later phases.
 # Host ports bind to 127.0.0.1 so nothing is reachable from the local network.
@@ -35,6 +37,7 @@ services:
     image: pgvector/pgvector:0.8.7-pg17
     profiles: [core]
     mem_limit: 256m
+    memswap_limit: 256m
     logging: *logging
     environment:
       POSTGRES_USER: postgres
@@ -81,6 +84,7 @@ services:
     image: redis:8.12.2-alpine
     profiles: [core]
     mem_limit: 96m
+    memswap_limit: 96m
     logging: *logging
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?set it in .env}
@@ -110,6 +114,7 @@ services:
     image: docker.redpanda.com/redpandadata/redpanda:v26.3.2
     profiles: [core]
     mem_limit: 768m
+    memswap_limit: 768m
     logging: *logging
     command:
       - redpanda
@@ -142,6 +147,7 @@ services:
     image: docker.redpanda.com/redpandadata/redpanda:v26.3.2
     profiles: [core]
     mem_limit: 64m
+    memswap_limit: 64m
     depends_on:
       redpanda:
         condition: service_healthy
@@ -159,6 +165,7 @@ services:
     image: faultline/order-service:dev
     profiles: [core]
     mem_limit: 384m
+    memswap_limit: 384m
     logging: *logging
     depends_on:
       postgres:
@@ -195,6 +202,7 @@ services:
     # More than order-service: Lettuce (Redis) brings Netty and Reactor, and their
     # extra threads and classes. Measured ~317 MiB after the slice 1b live check.
     mem_limit: 448m
+    memswap_limit: 448m
     logging: *logging
     depends_on:
       postgres:
@@ -234,6 +242,7 @@ services:
     image: faultline/payment-provider-sim:dev
     profiles: [core]
     mem_limit: 96m
+    memswap_limit: 96m
     environment:
       SIM_LATENCY_MS: "50"
       SIM_LATENCY_JITTER_MS: "20"
@@ -253,6 +262,7 @@ services:
     image: faultline/inventory-service:dev
     profiles: [core]
     mem_limit: 128m
+    memswap_limit: 128m
     logging: *logging
     depends_on:
       postgres:
@@ -283,6 +293,7 @@ services:
     image: faultline/notification-service:dev
     profiles: [core]
     mem_limit: 96m
+    memswap_limit: 96m
     logging: *logging
     depends_on:
       postgres:
@@ -313,6 +324,7 @@ services:
     image: python:3.12.16-slim
     profiles: [alert-test]
     mem_limit: 48m
+    memswap_limit: 48m
     command: ["python", "-u", "/receiver/receiver.py"]
     volumes:
       - ./infra/alert-receiver:/receiver:ro
@@ -325,6 +337,7 @@ services:
     image: grafana/k6:2.4.0
     profiles: [core]
     mem_limit: 128m
+    memswap_limit: 128m
     environment:
       BASE_URL: http://order-service:8081
       RATE: ${RATE:-2}
@@ -342,6 +355,7 @@ services:
     image: otel/opentelemetry-collector-contrib:0.167.0
     profiles: [obs]
     mem_limit: 160m
+    memswap_limit: 160m
     # Root, to read the log files Docker writes (owned by root). The mount is
     # read-only and the config opens only */*-json.log.
     user: "0"
@@ -356,6 +370,7 @@ services:
     image: prom/prometheus:v3.17.0
     profiles: [obs]
     mem_limit: 256m
+    memswap_limit: 256m
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
@@ -380,6 +395,7 @@ services:
     image: prom/alertmanager:v0.35.1
     profiles: [obs]
     mem_limit: 48m
+    memswap_limit: 48m
     command:
       - --config.file=/etc/alertmanager/alertmanager.yml
       - --storage.path=/alertmanager
@@ -400,6 +416,7 @@ services:
     image: grafana/loki:3.7.11
     profiles: [obs]
     mem_limit: 192m
+    memswap_limit: 192m
     command: ["-config.file=/etc/loki/config.yaml"]
     volumes:
       - ./infra/loki/config.yaml:/etc/loki/config.yaml:ro
@@ -411,6 +428,7 @@ services:
     image: grafana/tempo:3.1.2
     profiles: [obs]
     mem_limit: 256m
+    memswap_limit: 256m
     command: ["-config.file=/etc/tempo/config.yaml"]
     volumes:
       - ./infra/tempo/config.yaml:/etc/tempo/config.yaml:ro
@@ -425,6 +443,7 @@ services:
     # of anonymous memory and at 256m hit its limit thousands of times (page
     # cache squeezed out, memory.events "max"); measured in docs/RESOURCES.md.
     mem_limit: 320m
+    memswap_limit: 320m
     depends_on:
       - prometheus
       - loki

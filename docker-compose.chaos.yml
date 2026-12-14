@@ -12,6 +12,7 @@ services:
     image: ghcr.io/shopify/toxiproxy:2.13.0
     profiles: [chaos]
     mem_limit: 32m
+    memswap_limit: 32m
     # Same as x-logging in docker-compose.yml (anchors don't cross files): its
     # logs reach Loki like every other container's.
     logging:
