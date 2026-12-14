@@ -37,13 +37,14 @@ async def test_sends_the_range_and_parses_the_matrix(prometheus: FakePrometheus)
     [
         (
             httpx.Response(400, json={"status": "error", "error": "parse error at char 3"}),
-            "rejected the query \\(HTTP 400\\): parse error at char 3",
+            "rejected the request \\(HTTP 400\\): parse error at char 3",
         ),
         (httpx.Response(502, text="<html>bad gateway</html>"), "HTTP 502.*bad gateway"),
         (
             httpx.Response(200, json={"status": "success", "data": {"resultType": "vector"}}),
             "expected a matrix",
         ),
+        (httpx.Response(200, json={"status": "error"}), "answered without success"),
     ],
 )
 async def test_bad_answers_become_tool_errors(
