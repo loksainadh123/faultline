@@ -478,6 +478,36 @@ services:
       timeout: 3s
       retries: 30
 
+  # -------------------------------------------------------------------- agent
+  # Read-only MCP tools over the observability stack, for the incident agent
+  # (ADR 0009). `make up-agent` starts it on top of the obs stack.
+  mcp-observability:
+    build: ./mcp-observability
+    image: faultline/mcp-observability:dev
+    profiles: [agent]
+    mem_limit: 96m
+    memswap_limit: 96m
+    logging: *logging
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    environment:
+      PROMETHEUS_URL: http://prometheus:9090
+      TOPOLOGY_FILE: /etc/faultline/topology.yaml
+      # Host headers the server answers (DNS rebinding protection): the agent's
+      # container calls it by service name, the host through the published port.
+      MCP_ALLOWED_HOSTS: mcp-observability:8087,localhost:8087,127.0.0.1:8087
+    volumes:
+      - ./topology.yaml:/etc/faultline/topology.yaml:ro
+    ports:
+      - "127.0.0.1:8087:8087"
+    healthcheck:
+      # The slim image has no curl; Python is already there.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8087/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
 volumes:
   pgdata:
   redpanda-data:
