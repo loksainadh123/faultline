@@ -1,0 +1,14 @@
+id: provider-slow-breaker
+description: >-
+  The external payment provider takes 3 s to answer, longer than payment-service's
+  2 s read timeout. Every call times out, the circuit breaker opens, and payments
+  stop until the provider is fast again.
+inject:
+  - action: set_provider
+    settings: {latency_ms: 3000}
+revert:
+  - action: restore_provider
+ground_truth:
+  root_cause_service: payment-provider-sim
+  category: external_provider_degraded
+  expected_signals: [circuit_breaker_open, error_rate]

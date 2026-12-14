@@ -1,0 +1,15 @@
+id: redis-down
+description: >-
+  payment-service loses Redis, where it takes a per-order lock before charging.
+  It can't process orders.created events, so Kafka redelivers them and the
+  backlog grows.
+inject:
+  - action: disable_proxy
+    proxy: redis
+revert:
+  - action: enable_proxy
+    proxy: redis
+ground_truth:
+  root_cause_service: redis
+  category: dependency_down
+  expected_signals: [error_rate, consumer_lag]

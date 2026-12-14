@@ -1,0 +1,19 @@
+id: db-latency-orders
+description: >-
+  order-service's Postgres connection answers slowly: every reply from the database
+  is held for about 250 ms. Each order needs several round trips, so order creation
+  slows down and requests queue for the 5 connections in the pool.
+inject:
+  - action: add_toxic
+    proxy: orders-db
+    name: slow-replies
+    type: latency
+    attributes: {latency: 250, jitter: 50}
+revert:
+  - action: remove_toxic
+    proxy: orders-db
+    name: slow-replies
+ground_truth:
+  root_cause_service: order-service-db
+  category: dependency_latency
+  expected_signals: [p99_latency, db_pool_saturation]

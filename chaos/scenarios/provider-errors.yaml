@@ -1,0 +1,14 @@
+id: provider-errors
+description: >-
+  The external payment provider fails half of all charge requests with 503.
+  payment-service retries each charge up to 3 times; the ones that still fail
+  are redelivered by Kafka.
+inject:
+  - action: set_provider
+    settings: {error_rate: 0.5}
+revert:
+  - action: restore_provider
+ground_truth:
+  root_cause_service: payment-provider-sim
+  category: external_provider_degraded
+  expected_signals: [error_rate]
