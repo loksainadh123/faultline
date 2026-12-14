@@ -3,7 +3,7 @@
 # Sends one traced order so every counter exists, then calls every tool over HTTP
 # (scripts/check_mcp_tools.py), checks that tool calls are logged with their
 # tool_call_id, that foreign Host headers are refused, that the container is capped
-# and that its database role can only read the deploy log.
+# and that its database roles can only do what they are for.
 # Compatible with macOS's bash 3.2.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -47,6 +47,12 @@ expect_eq "mcp_reader transactions are read-only by default" "on" \
 expect_fail "mcp_reader cannot write, even in a read-write transaction" reader faultline \
   "BEGIN READ WRITE; DELETE FROM deploys; ROLLBACK"
 expect_fail "mcp_reader cannot connect to a service database" reader orders "SELECT 1"
+expect_ok "the runbook index is not empty" test "$(reader faultline "SELECT count(*) FROM runbook_chunks")" -gt 0
+indexer() { psql_as runbook_indexer "$RUNBOOK_DB_PASSWORD" "$1" "$2"; }
+expect_fail "runbook_indexer cannot read the deploy log" indexer faultline "SELECT 1 FROM deploys"
+expect_fail "runbook_indexer cannot drop the runbook index" indexer faultline \
+  "BEGIN; DROP TABLE runbook_chunks; ROLLBACK"
+expect_fail "runbook_indexer cannot connect to a service database" indexer orders "SELECT 1"
 
 echo "Tools"
 # One order with a known trace id, so request, consumer and pool counters exist for

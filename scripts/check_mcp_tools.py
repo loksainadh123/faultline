@@ -5,7 +5,8 @@ label or attribute would pass them. This runs each query_metrics template agains
 live stack, for every service its description lists, and expects data back: a template
 that returns nothing for a service it claims to cover is a bug (wrong name, wrong label,
 or a wrong description). It also searches every log source, fetches the trace of the
-smoke order by its id, follows a slow span to its trace and reads the deploy log.
+smoke order by its id, follows a slow span to its trace, reads the deploy log, and
+measures runbook search on one question per failure category.
 Run after some traffic, so every counter exists.
 
 Usage: python3 scripts/check_mcp_tools.py http://127.0.0.1:8087/mcp <trace id>
@@ -29,6 +30,20 @@ TOOLS = {
     "search_runbooks",
 }
 APPS = {"order-service", "payment-service", "inventory-service", "notification-service"}
+# One question per failure category, as an agent might ask from an alert and a first
+# look; written before measuring, not tuned to the runbooks' wording.
+QUESTIONS = {
+    "dependency_latency": "orders are slow, database queries take long and requests wait",
+    "dependency_down": "redis connection refused on every message",
+    "bad_deploy": "errors started right after a deploy, same exception for every order",
+    "config_error": "calls time out after a few milliseconds but the dependency answers fast",
+    "resource_exhaustion": "memory keeps climbing and the container was OOM killed",
+    "poison_message": "messages are dead-lettered, the consumer rejects them as invalid",
+    "consumer_stall": "consumer lag keeps growing, no errors, throughput is zero",
+    "cascading_failure": "several services alert at once, callers time out on one slow service",
+    "external_provider_degraded": "payment provider returns 503 and the circuit breaker opened",
+    "capacity": "traffic much higher than usual and every service is saturated",
+}
 # "- <template>: <meaning> (<unit>; <service>, <service>)" lines of the description.
 TEMPLATE_LINE = re.compile(r"^- (\w+): .*; ([a-z, -]+)\)$")
 
@@ -123,6 +138,8 @@ def main(url: str, trace_id: str) -> int:
         error_text(result) or f"{len(times)} deploys",
     )
 
+    check_runbook_search(url)
+
     rejected = call(url, "query_metrics", {"template": "up", "service": "order-service", "x": 1})
     texts = [block["text"] for block in rejected["content"]]
     check(
@@ -188,6 +205,36 @@ def check_traces(url: str, trace_id: str) -> None:
         "an unknown trace is reported as not found",
         bool(result.get("isError")) and "not found" in error_text(result),
         error_text(result)[:80],
+    )
+
+
+def check_runbook_search(url: str) -> None:
+    """Every question must get hits; how often the right runbook ranks first or in the
+    top 3 is reported, not checked: it is a measurement of the embedder in use."""
+    first = top3 = 0
+    models: set[str] = set()
+    misses: list[str] = []
+    for category, question in QUESTIONS.items():
+        result = call(url, "search_runbooks", {"query": question, "limit": 3})
+        content = result.get("structuredContent") or {}
+        hits = [hit["runbook"] for hit in content.get("hits", [])]
+        if result.get("isError") or not hits:
+            check(f"search_runbooks answers for {category}", False, error_text(result))
+            continue
+        models.add(content["model"])
+        first += hits[0] == category
+        top3 += category in hits
+        if hits[0] != category:
+            misses.append(f"{category} -> {hits[0]}")
+    check(
+        "search_runbooks answers every question, with one model",
+        len(models) == 1,
+        ", ".join(sorted(models)),
+    )
+    print(
+        f"    info  runbook search with {', '.join(sorted(models))}: right runbook first for "
+        f"{first}/{len(QUESTIONS)}, in the top 3 for {top3}/{len(QUESTIONS)}"
+        + (f" (first instead: {'; '.join(misses)})" if misses else "")
     )
 
 
