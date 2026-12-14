@@ -12,3 +12,5 @@ supersedes it.
 | [0004](0004-spring-boot-4.md) | Spring Boot 4.2 instead of Spring Boot 3 | Accepted |
 | [0005](0005-payment-failure-semantics.md) | A payment is FAILED only when nobody was charged | Accepted |
 | [0006](0006-observability-stack.md) | Observability stack: pull metrics, OTLP traces, Docker logs via the collector | Accepted |
+| [0007](0007-fault-injection.md) | Fault injection: Toxiproxy in chaos mode, planted bugs behind flag files, a host CLI that checks every run | Accepted |
+| [0008](0008-memory-limits-are-hard-caps.md) | Memory limits are hard caps: no swap for any container | Accepted |
