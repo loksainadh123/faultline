@@ -137,6 +137,10 @@ jobs:
           df -h /
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/hostedtoolcache/CodeQL
           df -h /
+      # The fault injector's CLI runs on the host.
+      - uses: astral-sh/setup-uv@v10.4.2 # exact: no floating major tags since v8
+        with:
+          version: "0.13.15"
       - run: cp .env.example .env
       - run: make up-obs
       # test-infra and test-e2e, not test: `make test` runs the service suites, which have
@@ -152,6 +156,9 @@ jobs:
       # Chaos mode last: the same stack with Toxiproxy in three dependency paths.
       - run: make up-chaos
       - run: make test-chaos-wiring
+      # Two of the fastest scenarios, end to end (baseline, fault, signals, revert,
+      # recovery): all of them take about an hour.
+      - run: make test-chaos SCENARIOS="redis-down provider-errors"
       - run: make mem
         if: always()
       - name: Container logs on failure

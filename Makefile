@@ -27,7 +27,7 @@ PYTHON_PROJECTS := $(addprefix services/,$(PYTHON_SERVICES)) chaos
 # Testcontainers reuse keeps test databases/brokers running between test runs.
 MVN_ENV := MAVEN_OPTS="-Xmx512m" TESTCONTAINERS_REUSE_ENABLE=true
 
-.PHONY: help env-check up-core up-obs up-chaos load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification test-e2e test-obs test-rules test-alerts test-deploy test-chaos-wiring test-chaos-cli deploy fmt lint
+.PHONY: help env-check up-core up-obs up-chaos load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification test-e2e test-obs test-rules test-alerts test-deploy test-chaos-wiring test-chaos-cli chaos test-chaos deploy fmt lint
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -135,6 +135,20 @@ test-deploy: env-check ## Deploy notification-service, check the deploy log row 
 
 test-chaos-wiring: env-check ## Check every Toxiproxy route and runtime flag reload are live (run `make up-chaos` first)
 	./scripts/smoke-chaos.sh
+
+# One fault scenario at a time, with automatic revert (chaos/scenarios/*.yaml). Without
+# SCENARIO it lists them with their ground truth.
+chaos: env-check ## Run one fault scenario: make chaos SCENARIO=<id>; without SCENARIO, list them (run make up-chaos first)
+	cd chaos && uv run --locked chaos $(if $(SCENARIO),run $(SCENARIO),list)
+
+# Every scenario by default, one after another: about an hour, because each waits for a clean
+# baseline and a full recovery. Each must see its expected signals and recover.
+SCENARIOS ?= $(sort $(basename $(notdir $(wildcard chaos/scenarios/*.yaml))))
+test-chaos: env-check ## Run fault scenarios one after another, each must pass; choose with SCENARIOS="a b" (run make up-chaos first)
+	@failed=""; for s in $(SCENARIOS); do \
+		(cd chaos && uv run --locked chaos run $$s) || failed="$$failed $$s"; \
+	done; \
+	if [ -n "$$failed" ]; then echo "failed:$$failed"; exit 1; fi; echo "all scenarios passed"
 
 # Rebuild one service, record it in the deploy log and as a Grafana annotation;
 # e.g. `make deploy SERVICE=payment-service VERSION=1.2.0` (VERSION is optional).
