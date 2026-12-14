@@ -83,12 +83,12 @@ services:
   redis:
     image: redis:8.12.2-alpine
     profiles: [core]
-    mem_limit: 96m
-    memswap_limit: 96m
+    mem_limit: 64m
+    memswap_limit: 64m
     logging: *logging
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?set it in .env}
-    # No persistence: Redis holds short-lived data (idempotency keys) only.
+    # No persistence: Redis holds short-lived per-order payment locks only.
     # noeviction: when full, writes fail loudly instead of Redis silently
     # dropping keys, which would quietly break idempotency.
     command:
@@ -98,7 +98,7 @@ services:
         exec redis-server
         --save ''
         --appendonly no
-        --maxmemory 64mb
+        --maxmemory 32mb
         --maxmemory-policy noeviction
         --requirepass "$$REDIS_PASSWORD"
     ports:
@@ -336,8 +336,8 @@ services:
   load-generator:
     image: grafana/k6:2.4.0
     profiles: [core]
-    mem_limit: 128m
-    memswap_limit: 128m
+    mem_limit: 64m
+    memswap_limit: 64m
     environment:
       BASE_URL: http://order-service:8081
       RATE: ${RATE:-2}
