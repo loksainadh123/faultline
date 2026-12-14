@@ -65,14 +65,20 @@ expect_fail "runbook_indexer cannot drop the runbook index" indexer faultline \
 expect_fail "runbook_indexer cannot connect to a service database" indexer orders "SELECT 1"
 
 echo "Tools"
-# One order with a known trace id, so request, consumer and pool counters exist for
-# the 5-minute window and get_trace has a trace to fetch.
+# Two orders, one scrape apart, so every rate the templates use has an increase to show
+# even on a freshly restarted service: a labelled series (an HTTP route and status, say)
+# is created by its first request, and a series that first appears at 1 has no rate.
+# The second carries a known trace id, for get_trace.
+order() {
+  curl -fsS -o /dev/null -X POST http://127.0.0.1:8081/orders \
+    -H 'Content-Type: application/json' "$@" \
+    -d '{"customer_id":"smoke-mcp","items":[{"sku":"SKU-0001","quantity":1}]}'
+}
+order
+sleep 20 # longer than the 15 s scrape interval
 trace_id=$(python3 -c "import uuid; print(uuid.uuid4().hex)")
-curl -fsS -o /dev/null -X POST http://127.0.0.1:8081/orders \
-  -H 'Content-Type: application/json' \
-  -H "traceparent: 00-${trace_id}-00f067aa0ba902b7-01" \
-  -d '{"customer_id":"smoke-mcp","items":[{"sku":"SKU-0001","quantity":1}]}'
-# Wait for two scrapes of the counters that order creates.
+order -H "traceparent: 00-${trace_id}-00f067aa0ba902b7-01"
+# Wait for two scrapes of what the second order counted.
 sleep 35
 status=0
 python3 scripts/check_mcp_tools.py "$MCP/mcp" "$trace_id" || status=$?
