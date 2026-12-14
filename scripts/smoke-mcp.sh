@@ -11,8 +11,9 @@ cd "$(dirname "$0")/.."
 source scripts/lib.sh
 
 MCP=http://127.0.0.1:8087
-# Prometheus (obs profile) is a dependency, so the agent profile needs obs alongside.
-agent() { docker compose --profile obs --profile agent "$@"; }
+# Its dependencies (Prometheus, Loki, Tempo and Postgres) live in the obs and core
+# profiles, so Compose needs those alongside, as in the Makefile's AGENT.
+agent() { docker compose --profile core --profile obs --profile agent "$@"; }
 
 echo "Container"
 id=$(agent ps -q mcp-observability)

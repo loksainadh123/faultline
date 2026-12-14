@@ -11,6 +11,14 @@ class Settings(BaseModel):
     prometheus_url: str = "http://localhost:9090"
     loki_url: str = "http://localhost:3100"
     tempo_url: str = "http://localhost:3200"
+    # The deploy log (faultline.deploys), read as mcp_reader: a role that can only
+    # SELECT that table (infra/postgres/mcp-reader.sql). No password: the tool says
+    # the deploy log isn't configured instead of failing at startup.
+    db_host: str = "localhost"
+    db_port: int = 5432
+    db_name: str = "faultline"
+    db_user: str = "mcp_reader"
+    db_password: str = Field(default="", repr=False)
     # Static dependency graph of the shop (repository root); Compose mounts it read-only.
     topology_file: str = "../topology.yaml"
     # Every tool call is cut off after this long, whatever it is waiting for.
@@ -33,6 +41,11 @@ class Settings(BaseModel):
             prometheus_url=os.environ.get("PROMETHEUS_URL", defaults.prometheus_url),
             loki_url=os.environ.get("LOKI_URL", defaults.loki_url),
             tempo_url=os.environ.get("TEMPO_URL", defaults.tempo_url),
+            db_host=os.environ.get("DB_HOST", defaults.db_host),
+            db_port=int(os.environ.get("DB_PORT", defaults.db_port)),
+            db_name=os.environ.get("DB_NAME", defaults.db_name),
+            db_user=os.environ.get("DB_USER", defaults.db_user),
+            db_password=os.environ.get("DB_PASSWORD", defaults.db_password),
             topology_file=os.environ.get("TOPOLOGY_FILE", defaults.topology_file),
             tool_timeout_s=float(os.environ.get("TOOL_TIMEOUT_S", defaults.tool_timeout_s)),
             http_timeout_s=float(os.environ.get("HTTP_TIMEOUT_S", defaults.http_timeout_s)),

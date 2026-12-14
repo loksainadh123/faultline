@@ -77,6 +77,7 @@ up-chaos: env-check | $(FLAGS_DIR) ## Obs stack plus Toxiproxy between services 
 # The obs stack plus the MCP tool server. --no-deps: the obs stack is already up, and
 # without it Compose would recreate the services with trace export off.
 up-agent: up-obs ## Obs stack plus the MCP tool server for the incident agent (http://localhost:8087/mcp)
+	./scripts/setup-mcp-reader.sh
 	$(AGENT) up -d --wait --build --no-deps mcp-observability
 
 # Load against the running stack; override with e.g. `make load RATE=5 DURATION=3m`.

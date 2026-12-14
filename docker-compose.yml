@@ -71,6 +71,8 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+      # SQL applied later, by scripts (deploy.sh's table, the MCP server's role).
+      - ./infra/postgres:/etc/faultline/postgres:ro
     healthcheck:
       # -h 127.0.0.1 matters: while init scripts run, the image starts a
       # temporary server on the Unix socket only. Checking over TCP means
@@ -497,10 +499,17 @@ services:
         condition: service_started
       tempo:
         condition: service_started
+      postgres:
+        condition: service_healthy
     environment:
       PROMETHEUS_URL: http://prometheus:9090
       LOKI_URL: http://loki:3100
       TEMPO_URL: http://tempo:3200
+      # mcp_reader can only read the deploy log (infra/postgres/mcp-reader.sql).
+      DB_HOST: postgres
+      DB_NAME: faultline
+      DB_USER: mcp_reader
+      DB_PASSWORD: ${MCP_DB_PASSWORD:?set it in .env}
       TOPOLOGY_FILE: /etc/faultline/topology.yaml
       # Host headers the server answers (DNS rebinding protection): the agent's
       # container calls it by service name, the host through the published port.

@@ -21,6 +21,7 @@ TOOL_NAMES = {
     "search_logs",
     "get_trace",
     "find_slow_spans",
+    "get_recent_deploys",
 }
 
 
@@ -227,6 +228,7 @@ def test_http_rejects_unknown_host_headers(http_client: TestClient) -> None:
         ("get_trace", {"trace_id": "not-hex"}, "should match pattern"),
         ("get_trace", {"trace_id": "a" * 33}, "should match pattern"),
         ("find_slow_spans", {"service": "order-service", "min_duration_ms": 0}, "greater than"),
+        ("get_recent_deploys", {"hours": 1000}, "less than or equal to 168"),
     ],
 )
 async def test_new_tools_refuse_anything_outside_their_schema(

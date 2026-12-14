@@ -11,6 +11,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from mcp_observability.config import Settings
+from mcp_observability.deploys import Database, make_get_recent_deploys
 from mcp_observability.http_json import Backend
 from mcp_observability.kafka import make_get_kafka_lag
 from mcp_observability.logging_setup import configure_logging
@@ -44,6 +45,9 @@ def create_server(
     prometheus = PrometheusClient(settings.prometheus_url, timeout, transport)
     loki = Backend("Loki", settings.loki_url, timeout, transport)
     tempo = Backend("Tempo", settings.tempo_url, timeout, transport)
+    database = Database(
+        settings.db_host, settings.db_port, settings.db_name, settings.db_user, settings.db_password
+    )
     # Read once at startup: a broken topology file should stop the server, not one tool call.
     topology = topology_result(load_topology(settings.topology_file))
 
@@ -61,6 +65,7 @@ def create_server(
         (make_search_logs(loki, now), "Search logs", None),
         (make_get_trace(tempo), "Get trace", None),
         (make_find_slow_spans(tempo, now), "Find slow spans", None),
+        (make_get_recent_deploys(database, now), "Recent deploys", None),
     ]
     server = MCPServer(
         "faultline-observability",
