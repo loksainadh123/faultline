@@ -19,6 +19,8 @@ TOOL_NAMES = {
     "query_metrics",
     "get_kafka_lag",
     "search_logs",
+    "get_trace",
+    "find_slow_spans",
 }
 
 
@@ -222,6 +224,9 @@ def test_http_rejects_unknown_host_headers(http_client: TestClient) -> None:
         ("search_logs", {"source": "mcp-observability"}, "Input should be"),
         ("search_logs", {"source": "redis", "contains": "a\nb"}, "should match pattern"),
         ("search_logs", {"source": "redis", "limit": 500}, "less than or equal to 100"),
+        ("get_trace", {"trace_id": "not-hex"}, "should match pattern"),
+        ("get_trace", {"trace_id": "a" * 33}, "should match pattern"),
+        ("find_slow_spans", {"service": "order-service", "min_duration_ms": 0}, "greater than"),
     ],
 )
 async def test_new_tools_refuse_anything_outside_their_schema(

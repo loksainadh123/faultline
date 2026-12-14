@@ -17,6 +17,7 @@ from mcp_observability.logging_setup import configure_logging
 from mcp_observability.loki import make_search_logs
 from mcp_observability.metrics import describe_templates, make_query_metrics
 from mcp_observability.prometheus import PrometheusClient
+from mcp_observability.tempo import make_find_slow_spans, make_get_trace
 from mcp_observability.toolkit import (
     ToolCallMiddleware,
     ToolFn,
@@ -42,6 +43,7 @@ def create_server(
     timeout = settings.http_timeout_s
     prometheus = PrometheusClient(settings.prometheus_url, timeout, transport)
     loki = Backend("Loki", settings.loki_url, timeout, transport)
+    tempo = Backend("Tempo", settings.tempo_url, timeout, transport)
     # Read once at startup: a broken topology file should stop the server, not one tool call.
     topology = topology_result(load_topology(settings.topology_file))
 
@@ -57,6 +59,8 @@ def create_server(
         (make_query_metrics(prometheus, now), "Query metrics", describe_templates()),
         (make_get_kafka_lag(prometheus, now), "Kafka consumer lag", None),
         (make_search_logs(loki, now), "Search logs", None),
+        (make_get_trace(tempo), "Get trace", None),
+        (make_find_slow_spans(tempo, now), "Find slow spans", None),
     ]
     server = MCPServer(
         "faultline-observability",
