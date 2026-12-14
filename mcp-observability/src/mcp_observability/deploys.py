@@ -14,8 +14,9 @@ from typing import Annotated, Any
 import psycopg
 from pydantic import BaseModel, Field
 
+from mcp_observability.errors import ToolCallError
 from mcp_observability.metrics import iso
-from mcp_observability.toolkit import ToolCallError, ToolFn, ToolOutput
+from mcp_observability.toolkit import ToolFn, ToolOutput
 from mcp_observability.topology import Service
 
 MAX_DEPLOYS = 50

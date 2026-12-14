@@ -12,9 +12,10 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, Field
 
+from mcp_observability.errors import ToolCallError
 from mcp_observability.http_json import Backend
 from mcp_observability.metrics import Minutes, iso, window
-from mcp_observability.toolkit import ToolCallError, ToolFn, ToolOutput
+from mcp_observability.toolkit import ToolFn, ToolOutput
 from mcp_observability.topology import Service
 
 TraceId = Annotated[

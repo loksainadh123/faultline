@@ -4,6 +4,7 @@ from typing import Any
 import httpx
 import pytest
 
+from mcp_observability.errors import ToolCallError
 from mcp_observability.http_json import Backend
 from mcp_observability.loki import (
     MAX_MESSAGE_CHARS,
@@ -15,7 +16,7 @@ from mcp_observability.loki import (
     make_search_logs,
     parse_entry,
 )
-from mcp_observability.toolkit import ToolCallError, ToolFn
+from mcp_observability.toolkit import ToolFn
 
 from conftest import NOW, FakeHttp
 

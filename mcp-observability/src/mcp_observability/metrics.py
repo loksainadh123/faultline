@@ -14,8 +14,9 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field
 
+from mcp_observability.errors import ToolCallError
 from mcp_observability.prometheus import PrometheusClient, RangeSeries
-from mcp_observability.toolkit import ToolCallError, ToolFn, ToolOutput
+from mcp_observability.toolkit import ToolFn, ToolOutput
 from mcp_observability.topology import Service
 
 Minutes = Annotated[

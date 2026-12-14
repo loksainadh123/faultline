@@ -5,7 +5,7 @@ from typing import Any
 
 import httpx
 
-from mcp_observability.toolkit import ToolCallError
+from mcp_observability.errors import ToolCallError
 
 
 class Backend:

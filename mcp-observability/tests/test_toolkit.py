@@ -12,9 +12,9 @@ from mcp.shared.exceptions import MCPError
 from mcp_types import CallToolResult, TextContent
 from pydantic import Field
 
+from mcp_observability.errors import ToolCallError
 from mcp_observability.redaction import REDACTED
 from mcp_observability.toolkit import (
-    ToolCallError,
     ToolCallMiddleware,
     ToolFn,
     ToolOutput,

@@ -3,8 +3,8 @@ from datetime import timedelta
 import httpx
 import pytest
 
+from mcp_observability.errors import ToolCallError
 from mcp_observability.prometheus import PrometheusClient
-from mcp_observability.toolkit import ToolCallError
 
 from conftest import NOW, FakePrometheus, matrix
 

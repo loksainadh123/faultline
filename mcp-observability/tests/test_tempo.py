@@ -4,6 +4,7 @@ from typing import Any
 import httpx
 import pytest
 
+from mcp_observability.errors import ToolCallError
 from mcp_observability.http_json import Backend
 from mcp_observability.tempo import (
     MAX_ATTRIBUTE_CHARS,
@@ -16,7 +17,6 @@ from mcp_observability.tempo import (
     slow_spans,
     trace_result,
 )
-from mcp_observability.toolkit import ToolCallError
 from mcp_observability.topology import Service
 
 from conftest import NOW, FakeHttp

@@ -6,8 +6,8 @@ from datetime import datetime
 
 import httpx
 
+from mcp_observability.errors import ToolCallError
 from mcp_observability.http_json import Backend
-from mcp_observability.toolkit import ToolCallError
 
 
 @dataclass(frozen=True)

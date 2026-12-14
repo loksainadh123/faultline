@@ -3,6 +3,7 @@ import re
 import httpx
 import pytest
 
+from mcp_observability.errors import ToolCallError
 from mcp_observability.metrics import (
     MAX_SERIES,
     TEMPLATES,
@@ -14,7 +15,7 @@ from mcp_observability.metrics import (
     window,
 )
 from mcp_observability.prometheus import PrometheusClient, RangeSeries
-from mcp_observability.toolkit import ToolCallError, ToolFn
+from mcp_observability.toolkit import ToolFn
 from mcp_observability.topology import Service
 
 from conftest import NOW, FakePrometheus, matrix

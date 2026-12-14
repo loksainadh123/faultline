@@ -28,6 +28,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel, ConfigDict
 
+from mcp_observability.errors import ToolCallError
 from mcp_observability.redaction import redact, redact_text
 
 log = logging.getLogger("mcp_observability.tool_calls")
@@ -45,11 +46,6 @@ class ToolOutput(BaseModel):
 
     tool_call_id: str = ""
     truncated: bool = False
-
-
-class ToolCallError(Exception):
-    """The call can't be answered (backend down, request out of scope); the message is
-    written for the model and safe to show it. Any other exception is hidden by the SDK."""
 
 
 ToolFn = Callable[..., Awaitable[ToolOutput]]

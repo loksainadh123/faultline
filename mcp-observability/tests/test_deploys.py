@@ -12,7 +12,7 @@ import pytest
 from testcontainers.community.postgres import PostgresContainer
 
 from mcp_observability.deploys import Database, DeploysResult, make_get_recent_deploys
-from mcp_observability.toolkit import ToolCallError
+from mcp_observability.errors import ToolCallError
 from mcp_observability.topology import Service
 
 from conftest import NOW, REPO_ROOT
