@@ -12,9 +12,14 @@ from mcp_observability.metrics import MetricTemplate
 from mcp_observability.server import create_app, create_server
 from mcp_observability.topology import ConsumerGroup, Service
 
-from conftest import NOW, TOPOLOGY_FILE, FakePrometheus, matrix
+from conftest import NOW, TOPOLOGY_FILE, FakeHttp, FakePrometheus, matrix
 
-TOOL_NAMES = {"get_service_topology", "query_metrics", "get_kafka_lag"}
+TOOL_NAMES = {
+    "get_service_topology",
+    "query_metrics",
+    "get_kafka_lag",
+    "search_logs",
+}
 
 
 def make_server(settings: Settings, prometheus: FakePrometheus) -> MCPServer:
@@ -207,3 +212,55 @@ def test_http_rejects_unknown_host_headers(http_client: TestClient) -> None:
             json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
         )
     assert response.status_code == 421
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments", "message"),
+    [
+        # Toxiproxy's logs would give the injected fault away; this server's are its own.
+        ("search_logs", {"source": "toxiproxy"}, "Input should be"),
+        ("search_logs", {"source": "mcp-observability"}, "Input should be"),
+        ("search_logs", {"source": "redis", "contains": "a\nb"}, "should match pattern"),
+        ("search_logs", {"source": "redis", "limit": 500}, "less than or equal to 100"),
+    ],
+)
+async def test_new_tools_refuse_anything_outside_their_schema(
+    settings: Settings,
+    prometheus: FakePrometheus,
+    tool: str,
+    arguments: dict[str, Any],
+    message: str,
+) -> None:
+    result = await call(make_server(settings, prometheus), tool, arguments)
+    assert result.is_error
+    assert message in text(result)
+    assert prometheus.requests == []
+
+
+async def test_search_logs_through_the_server(settings: Settings, http: FakeHttp) -> None:
+    http.routes["/loki/api/v1/query_range"] = lambda _: httpx.Response(
+        200,
+        json={
+            "status": "success",
+            "data": {
+                "resultType": "streams",
+                "result": [
+                    {
+                        "stream": {"detected_level": "error"},
+                        "values": [["1797285925000000000", "login for a@b.io password=pw1 failed"]],
+                    }
+                ],
+            },
+        },
+    )
+    http.routes["/loki/api/v1/query"] = lambda _: httpx.Response(
+        200, json={"status": "success", "data": {"resultType": "vector", "result": []}}
+    )
+    server = create_server(settings, transport=http.transport(), now=lambda: NOW)
+    result = await call(server, "search_logs", {"source": "order-service", "level": "error"})
+    assert not result.is_error
+    content = result.structured_content
+    assert content is not None
+    # Log lines are untrusted data: they are redacted like every other result.
+    assert content["entries"][0]["message"] == "login for [EMAIL] password=[REDACTED] failed"
+    assert http.requests[0].url.host == "localhost"

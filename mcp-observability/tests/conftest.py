@@ -55,6 +55,32 @@ class FakePrometheus:
         return httpx.MockTransport(handle)
 
 
+class FakeHttp:
+    """Answers each request from the handler registered for its path; records them all."""
+
+    def __init__(self) -> None:
+        self.requests: list[httpx.Request] = []
+        self.routes: dict[str, Callable[[httpx.Request], httpx.Response]] = {}
+
+    def params(self, path: str) -> list[dict[str, str]]:
+        return [dict(r.url.params) for r in self.requests if r.url.path == path]
+
+    def transport(self) -> httpx.MockTransport:
+        def handle(request: httpx.Request) -> httpx.Response:
+            self.requests.append(request)
+            for prefix, respond in self.routes.items():
+                if request.url.path.startswith(prefix):
+                    return respond(request)
+            return httpx.Response(404, text="no route")
+
+        return httpx.MockTransport(handle)
+
+
+@pytest.fixture
+def http() -> FakeHttp:
+    return FakeHttp()
+
+
 @pytest.fixture
 def prometheus() -> FakePrometheus:
     return FakePrometheus()

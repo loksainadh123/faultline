@@ -9,6 +9,7 @@ class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     prometheus_url: str = "http://localhost:9090"
+    loki_url: str = "http://localhost:3100"
     # Static dependency graph of the shop (repository root); Compose mounts it read-only.
     topology_file: str = "../topology.yaml"
     # Every tool call is cut off after this long, whatever it is waiting for.
@@ -29,6 +30,7 @@ class Settings(BaseModel):
         hosts = os.environ.get("MCP_ALLOWED_HOSTS")
         return cls(
             prometheus_url=os.environ.get("PROMETHEUS_URL", defaults.prometheus_url),
+            loki_url=os.environ.get("LOKI_URL", defaults.loki_url),
             topology_file=os.environ.get("TOPOLOGY_FILE", defaults.topology_file),
             tool_timeout_s=float(os.environ.get("TOOL_TIMEOUT_S", defaults.tool_timeout_s)),
             http_timeout_s=float(os.environ.get("HTTP_TIMEOUT_S", defaults.http_timeout_s)),

@@ -491,8 +491,13 @@ services:
     depends_on:
       prometheus:
         condition: service_healthy
+      # No healthcheck on Loki; a call made while it is still starting gets an
+      # "unreachable" tool error, which the agent can read and retry.
+      loki:
+        condition: service_started
     environment:
       PROMETHEUS_URL: http://prometheus:9090
+      LOKI_URL: http://loki:3100
       TOPOLOGY_FILE: /etc/faultline/topology.yaml
       # Host headers the server answers (DNS rebinding protection): the agent's
       # container calls it by service name, the host through the published port.

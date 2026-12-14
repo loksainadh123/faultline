@@ -11,8 +11,10 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from mcp_observability.config import Settings
+from mcp_observability.http_json import Backend
 from mcp_observability.kafka import make_get_kafka_lag
 from mcp_observability.logging_setup import configure_logging
+from mcp_observability.loki import make_search_logs
 from mcp_observability.metrics import describe_templates, make_query_metrics
 from mcp_observability.prometheus import PrometheusClient
 from mcp_observability.toolkit import (
@@ -36,8 +38,10 @@ def create_server(
     transport: httpx.AsyncBaseTransport | None = None,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> MCPServer:
-    """`transport` and `now` let tests stand in for Prometheus and the clock."""
-    prometheus = PrometheusClient(settings.prometheus_url, settings.http_timeout_s, transport)
+    """`transport` and `now` let tests stand in for the HTTP backends and the clock."""
+    timeout = settings.http_timeout_s
+    prometheus = PrometheusClient(settings.prometheus_url, timeout, transport)
+    loki = Backend("Loki", settings.loki_url, timeout, transport)
     # Read once at startup: a broken topology file should stop the server, not one tool call.
     topology = topology_result(load_topology(settings.topology_file))
 
@@ -52,6 +56,7 @@ def create_server(
         (get_service_topology, "Service topology", None),
         (make_query_metrics(prometheus, now), "Query metrics", describe_templates()),
         (make_get_kafka_lag(prometheus, now), "Kafka consumer lag", None),
+        (make_search_logs(loki, now), "Search logs", None),
     ]
     server = MCPServer(
         "faultline-observability",
