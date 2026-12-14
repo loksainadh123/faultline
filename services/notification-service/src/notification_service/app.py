@@ -6,12 +6,14 @@ Run with: uvicorn --factory notification_service.app:create_app
 import asyncio
 import contextlib
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
 from notification_service import consumer, db, metrics, telemetry
 from notification_service.config import Settings
+from notification_service.flags import FeatureFlags
 from notification_service.logging_setup import configure_logging
 
 
@@ -22,11 +24,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     tracing = telemetry.create_tracer_provider(settings)
     pool = db.create_pool(settings, configure=telemetry.instrument_connection(tracing))
+    flags = FeatureFlags(Path(settings.flags_file))
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await pool.open(wait=True)
         await db.apply_schema(pool)
+        flags_watch = asyncio.create_task(flags.watch(), name="feature-flags")
         kafka = consumer.create_consumer(settings)
         await kafka.start()
         task = asyncio.create_task(consumer.run(kafka, pool, tracing), name="payment-events")
@@ -35,15 +39,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             yield
         finally:
             # Stop consuming first, so no message is half-handled when the pool closes.
-            task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await task
+            for background in (task, flags_watch):
+                background.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await background
             await kafka.stop()
             await pool.close()
             tracing.shutdown()  # flushes spans still waiting in the export batch
 
     app = FastAPI(title="notification-service", lifespan=lifespan)
     app.state.tracer_provider = tracing
+    app.state.flags = flags
     app.state.consumer_task = None
     metrics.instrument_app(app)
     metrics.register_collectors(pool)

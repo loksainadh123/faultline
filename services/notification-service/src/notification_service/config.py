@@ -20,6 +20,9 @@ class Settings(BaseModel):
     # Spans go to the OpenTelemetry Collector only when the obs profile runs.
     traces_export_enabled: bool = False
     otlp_traces_endpoint: str = "http://localhost:4318/v1/traces"
+    # Written by the fault injector and scripts/deploy.sh; Compose mounts its directory
+    # read-only. No file, no flags.
+    flags_file: str = "/etc/faultline/flags/notification-service.json"
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -40,4 +43,5 @@ class Settings(BaseModel):
             otlp_traces_endpoint=os.environ.get(
                 "OTLP_TRACES_ENDPOINT", defaults.otlp_traces_endpoint
             ),
+            flags_file=os.environ.get("FLAGS_FILE", defaults.flags_file),
         )

@@ -8,6 +8,7 @@ import contextlib
 import logging
 import uuid
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import FastAPI
@@ -16,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from inventory_service import consumer, db, metrics, reservations, telemetry
 from inventory_service.config import Settings
+from inventory_service.flags import FeatureFlags
 from inventory_service.logging_setup import configure_logging
 from inventory_service.reservations import Item, Outcome
 
@@ -50,11 +52,13 @@ def create_app(settings: Settings | None = None, *, consume: bool = True) -> Fas
     settings = settings or Settings.from_env()
     tracing = telemetry.create_tracer_provider(settings)
     pool = db.create_pool(settings, configure=telemetry.instrument_connection(tracing))
+    flags = FeatureFlags(Path(settings.flags_file))
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await pool.open(wait=True)
         await db.apply_schema(pool)
+        flags_watch = asyncio.create_task(flags.watch(), name="feature-flags")
         task: asyncio.Task[None] | None = None
         kafka = None
         if consume:
@@ -66,10 +70,11 @@ def create_app(settings: Settings | None = None, *, consume: bool = True) -> Fas
             yield
         finally:
             # Stop consuming first, so no message is half-handled when the pool closes.
-            if task is not None:
-                task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await task
+            for background in (task, flags_watch):
+                if background is not None:
+                    background.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await background
             if kafka is not None:
                 await kafka.stop()
             await pool.close()
@@ -77,6 +82,7 @@ def create_app(settings: Settings | None = None, *, consume: bool = True) -> Fas
 
     app = FastAPI(title="inventory-service", lifespan=lifespan)
     app.state.pool = pool
+    app.state.flags = flags
     app.state.tracer_provider = tracing
     app.state.consumer_task = None
     metrics.instrument_app(app)
