@@ -28,6 +28,7 @@ interview. **Correctness, clarity and the owner's understanding beat speed.**
   opentelemetry-instrumentation-fastapi/-psycopg, prometheus-client; images
   otel-collector-contrib, prometheus, alertmanager, loki, tempo, grafana.
   Phase 3 (chaos CLI): PyYAML, pydantic, httpx (runtime); image toxiproxy.
+  Phase 4 (MCP server): mcp (official Python SDK), pytest-cov (tests).
 - No features outside the spec without asking. Never skip tests silently. On
   failure, show the real error and fix the root cause.
 - **Never invent numbers.** Benchmarks, eval results, memory figures and README
