@@ -408,9 +408,10 @@ services:
   grafana:
     image: grafana/grafana:13.3.3
     profiles: [obs]
-    # 192m was planned; measured up to 168 MiB with dashboards being queried, too
-    # close to be OOM-killed while someone browses.
-    mem_limit: 256m
+    # 192m was planned. With dashboards being queried, Grafana holds ~210-220 MiB
+    # of anonymous memory and at 256m hit its limit thousands of times (page
+    # cache squeezed out, memory.events "max"); measured in docs/RESOURCES.md.
+    mem_limit: 320m
     depends_on:
       - prometheus
       - loki
