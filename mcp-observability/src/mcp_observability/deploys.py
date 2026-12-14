@@ -1,20 +1,13 @@
-"""`get_recent_deploys`: what changed recently, from the deploy log (faultline.deploys).
-
-Read as mcp_reader, a role that can only SELECT this table and whose sessions are
-read-only (infra/postgres/mcp-reader.sql). Each call opens and closes its own
-connection: Postgres allows 60 connections, a ceiling the pool-exhaustion scenario
-relies on, and an investigation shouldn't hold any while idle.
-"""
+"""`get_recent_deploys`: what changed recently, from the deploy log (faultline.deploys),
+read as mcp_reader (see db.py)."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
-import psycopg
 from pydantic import BaseModel, Field
 
-from mcp_observability.errors import ToolCallError
+from mcp_observability.db import Database, read
 from mcp_observability.metrics import iso
 from mcp_observability.toolkit import ToolFn, ToolOutput
 from mcp_observability.topology import Service
@@ -31,18 +24,6 @@ WHERE deployed_at >= %(since)s
 ORDER BY deployed_at DESC
 LIMIT %(limit)s
 """
-
-
-@dataclass(frozen=True)
-class Database:
-    host: str
-    port: int
-    name: str
-    user: str
-    password: str = ""
-
-    def __repr__(self) -> str:
-        return f"Database({self.user}@{self.host}:{self.port}/{self.name})"
 
 
 class Deploy(BaseModel):
@@ -64,39 +45,6 @@ class DeploysResult(ToolOutput):
     deploys: list[Deploy]
 
 
-async def fetch(database: Database, since: datetime, service: Service | None) -> list[Any]:
-    if not database.password:
-        raise ToolCallError("the deploy log is not configured (no database password)")
-    try:
-        async with await psycopg.AsyncConnection.connect(
-            host=database.host,
-            port=database.port,
-            dbname=database.name,
-            user=database.user,
-            password=database.password,
-            connect_timeout=3,
-            application_name="mcp-observability",
-            # The role already has these defaults; set them here too, so the guarantee
-            # doesn't depend on the database having been set up right.
-            options="-c default_transaction_read_only=on -c statement_timeout=5000",
-        ) as conn:
-            cursor = await conn.execute(
-                QUERY,
-                {
-                    "since": since,
-                    "service": service.value if service else None,
-                    "limit": MAX_DEPLOYS,
-                },
-            )
-            return await cursor.fetchall()
-    except psycopg.OperationalError as exc:
-        raise ToolCallError(
-            f"the deploy log database is unreachable ({type(exc).__name__})"
-        ) from None
-    except psycopg.Error as exc:
-        raise ToolCallError(f"reading the deploy log failed ({type(exc).__name__})") from None
-
-
 def make_get_recent_deploys(
     database: Database, now: Callable[[], datetime] = lambda: datetime.now(UTC)
 ) -> ToolFn:
@@ -108,7 +56,12 @@ def make_get_recent_deploys(
         before symptoms started is a suspect, not proof."""
         current = now()
         since = current - timedelta(hours=hours)
-        rows = await fetch(database, since, service)
+        rows = await read(
+            database,
+            QUERY,
+            {"since": since, "service": service.value if service else None, "limit": MAX_DEPLOYS},
+            what="the deploy log",
+        )
         return DeploysResult(
             service=service,
             since=iso(since.timestamp()),

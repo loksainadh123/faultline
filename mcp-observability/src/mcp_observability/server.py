@@ -11,7 +11,8 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from mcp_observability.config import Settings
-from mcp_observability.deploys import Database, make_get_recent_deploys
+from mcp_observability.db import Database
+from mcp_observability.deploys import make_get_recent_deploys
 from mcp_observability.http_json import Backend
 from mcp_observability.kafka import make_get_kafka_lag
 from mcp_observability.logging_setup import configure_logging

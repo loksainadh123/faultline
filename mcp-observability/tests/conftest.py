@@ -1,12 +1,15 @@
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import httpx
+import psycopg
 import pytest
+from testcontainers.community.postgres import PostgresContainer
 
 from mcp_observability.config import Settings
+from mcp_observability.db import Database
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TOPOLOGY_FILE = REPO_ROOT / "topology.yaml"
@@ -89,3 +92,83 @@ def prometheus() -> FakePrometheus:
 @pytest.fixture
 def settings() -> Settings:
     return Settings(prometheus_url="http://prometheus:9090", topology_file=str(TOPOLOGY_FILE))
+
+
+# --- Postgres (Testcontainers) ---------------------------------------------------------
+
+SUPERUSER_PASSWORD = "superuser-test-only"
+SVC_PASSWORD = "svc-test-only"
+READER_PASSWORD = "reader-test-only"
+
+
+def run_sql_file(
+    container: PostgresContainer, name: str, environment: dict[str, str]
+) -> tuple[int, str]:
+    """Runs infra/postgres/<name> the way scripts/setup-agent-db.sh does."""
+    code, output = container.get_wrapped_container().exec_run(
+        ["psql", "-U", "postgres", "-d", "faultline", "-q", "-f", name],
+        workdir="/etc/faultline/postgres",
+        environment=environment,
+    )
+    return code, output.decode()
+
+
+def superuser(container: PostgresContainer, sql: str) -> None:
+    code, output = container.get_wrapped_container().exec_run(
+        ["psql", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", sql]
+    )
+    assert code == 0, output.decode()
+
+
+def database(
+    container: PostgresContainer,
+    user: str = "mcp_reader",
+    password: str = READER_PASSWORD,
+    name: str = "faultline",
+) -> Database:
+    return Database(
+        host=container.get_container_host_ip(),
+        port=int(container.get_exposed_port(5432)),
+        name=name,
+        user=user,
+        password=password,
+    )
+
+
+def connect(
+    container: PostgresContainer, user: str, password: str, dbname: str = "faultline"
+) -> psycopg.Connection:
+    db = database(container, user, password)
+    return psycopg.connect(
+        host=db.host, port=db.port, dbname=dbname, user=user, password=password, autocommit=True
+    )
+
+
+@pytest.fixture(scope="session")
+def postgres() -> Iterator[PostgresContainer]:
+    """One container for every database test: the image docker-compose.yml runs, with
+    infra/postgres mounted where Compose mounts it and the agent's roles set up by the
+    same SQL files `make up-agent` applies."""
+    container = PostgresContainer(
+        "pgvector/pgvector:0.8.7-pg17",
+        username="postgres",
+        password=SUPERUSER_PASSWORD,
+        dbname="faultline",
+        driver=None,
+    ).with_volume_mapping(str(REPO_ROOT / "infra" / "postgres"), "/etc/faultline/postgres", "ro")
+    container.start()
+    try:
+        # What infra/postgres/init does for the faultline and orders databases.
+        superuser(container, f"CREATE ROLE faultline_svc LOGIN PASSWORD '{SVC_PASSWORD}'")
+        superuser(container, "ALTER DATABASE faultline OWNER TO faultline_svc")
+        superuser(container, "REVOKE ALL ON DATABASE faultline FROM PUBLIC")
+        superuser(container, "CREATE DATABASE orders")
+        superuser(container, "REVOKE ALL ON DATABASE orders FROM PUBLIC")
+        for name, environment in [
+            ("mcp-reader.sql", {"MCP_DB_PASSWORD": READER_PASSWORD}),
+        ]:
+            code, output = run_sql_file(container, name, environment)
+            assert code == 0, output
+        yield container
+    finally:
+        container.stop()

@@ -1,87 +1,30 @@
 """get_recent_deploys and the mcp_reader role, against a real Postgres (Testcontainers).
 
 The role is created by the same infra/postgres/mcp-reader.sql that `make up-agent`
-applies, so these tests also prove what the role can't do.
+applies (see the postgres fixture in conftest.py), so these tests also prove what the
+role can't do.
 """
 
-from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
 import psycopg
 import pytest
 from testcontainers.community.postgres import PostgresContainer
 
-from mcp_observability.deploys import Database, DeploysResult, make_get_recent_deploys
+from mcp_observability.db import Database
+from mcp_observability.deploys import DeploysResult, make_get_recent_deploys
 from mcp_observability.errors import ToolCallError
 from mcp_observability.topology import Service
 
-from conftest import NOW, REPO_ROOT
-
-READER_PASSWORD = "reader-test-only"
-SVC_PASSWORD = "svc-test-only"
-
-
-def run_sql_file(container: PostgresContainer, password: str | None) -> tuple[int, str]:
-    environment = {"MCP_DB_PASSWORD": password} if password is not None else {}
-    code, output = container.get_wrapped_container().exec_run(
-        ["psql", "-U", "postgres", "-d", "faultline", "-q", "-f", "mcp-reader.sql"],
-        workdir="/etc/faultline/postgres",
-        environment=environment,
-    )
-    return code, output.decode()
-
-
-def superuser(container: PostgresContainer, sql: str) -> None:
-    code, output = container.get_wrapped_container().exec_run(
-        ["psql", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", sql]
-    )
-    assert code == 0, output.decode()
-
-
-@pytest.fixture(scope="module")
-def postgres() -> Iterator[PostgresContainer]:
-    # Same image as docker-compose.yml, with infra/postgres mounted where Compose mounts it.
-    container = PostgresContainer(
-        "pgvector/pgvector:0.8.7-pg17",
-        username="postgres",
-        password="superuser-test-only",
-        dbname="faultline",
-        driver=None,
-    ).with_volume_mapping(str(REPO_ROOT / "infra" / "postgres"), "/etc/faultline/postgres", "ro")
-    container.start()
-    try:
-        # What infra/postgres/init does for the faultline and orders databases.
-        superuser(container, f"CREATE ROLE faultline_svc LOGIN PASSWORD '{SVC_PASSWORD}'")
-        superuser(container, "ALTER DATABASE faultline OWNER TO faultline_svc")
-        superuser(container, "REVOKE ALL ON DATABASE faultline FROM PUBLIC")
-        superuser(container, "CREATE DATABASE orders")
-        superuser(container, "REVOKE ALL ON DATABASE orders FROM PUBLIC")
-        code, output = run_sql_file(container, READER_PASSWORD)
-        assert code == 0, output
-        yield container
-    finally:
-        container.stop()
-
-
-def database(
-    container: PostgresContainer, user: str = "mcp_reader", password: str = READER_PASSWORD
-) -> Database:
-    return Database(
-        host=container.get_container_host_ip(),
-        port=int(container.get_exposed_port(5432)),
-        name="faultline",
-        user=user,
-        password=password,
-    )
-
-
-def connect(
-    container: PostgresContainer, user: str, password: str, dbname: str = "faultline"
-) -> psycopg.Connection:
-    db = database(container, user, password)
-    return psycopg.connect(
-        host=db.host, port=db.port, dbname=dbname, user=user, password=password, autocommit=True
-    )
+from conftest import (
+    NOW,
+    READER_PASSWORD,
+    SUPERUSER_PASSWORD,
+    SVC_PASSWORD,
+    connect,
+    database,
+    run_sql_file,
+)
 
 
 @pytest.fixture(scope="module")
@@ -153,17 +96,19 @@ def test_the_role_cannot_run_long_queries(postgres: PostgresContainer) -> None:
 
 
 def test_the_setup_is_idempotent_and_updates_the_password(postgres: PostgresContainer) -> None:
-    code, output = run_sql_file(postgres, "rotated-test-only")
+    code, output = run_sql_file(
+        postgres, "mcp-reader.sql", {"MCP_DB_PASSWORD": "rotated-test-only"}
+    )
     assert code == 0, output
     with pytest.raises(psycopg.OperationalError, match="password authentication failed"):
         connect(postgres, "mcp_reader", READER_PASSWORD)
-    code, output = run_sql_file(postgres, READER_PASSWORD)
+    code, output = run_sql_file(postgres, "mcp-reader.sql", {"MCP_DB_PASSWORD": READER_PASSWORD})
     assert code == 0, output
     connect(postgres, "mcp_reader", READER_PASSWORD).close()
 
 
 def test_the_setup_refuses_to_run_without_a_password(postgres: PostgresContainer) -> None:
-    code, output = run_sql_file(postgres, None)
+    code, output = run_sql_file(postgres, "mcp-reader.sql", {})
     assert code != 0
     assert "MCP_DB_PASSWORD is not set" in output
 
@@ -184,7 +129,7 @@ async def test_an_unreachable_database_is_a_tool_error() -> None:
 async def test_a_failing_query_is_a_tool_error(postgres: PostgresContainer) -> None:
     # faultline_svc can connect but, as owner, that isn't the point: point the tool at a
     # database where the table doesn't exist.
-    db = database(postgres, "postgres", "superuser-test-only")
+    db = database(postgres, "postgres", SUPERUSER_PASSWORD)
     tool = make_get_recent_deploys(
         Database(db.host, db.port, "postgres", db.user, db.password), lambda: datetime.now(UTC)
     )
