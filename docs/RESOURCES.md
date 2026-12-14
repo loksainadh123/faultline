@@ -66,18 +66,71 @@ What this says:
   so it can't grow without limit.
 - This is 2 orders/s on a laptop. It shows the stack fits, not how fast it is.
 
+## Phase 2: `core` + `obs` under load (measured)
+
+Measured 2026-12-14 on the same laptop and OrbStack VM (5228404736 bytes,
+8 CPUs), with Grafana at its final 320m limit. `make up-obs`, then k6 at
+2 orders/s for 3 minutes (361 requests, 0 failed), while every dashboard query
+ran every 30 s (`scripts/check_dashboards.py`, standing in for someone
+watching Grafana). `docker stats` sampled every container 8 times, 20 s apart.
+
+| Container | `mem_limit` | Measured under load | Peak / limit | CPU | Notes |
+|---|---|---|---|---|---|
+| payment-service | 448 MiB | 374–376 MiB | 84% | 2–12% | +44 MiB since Phase 1 (tracing SDK, OTLP exporter). Flat: the heap is capped by `-Xmx` |
+| order-service | 384 MiB | 287–290 MiB | 76% | 2–11% | +40 MiB since Phase 1, same reason |
+| grafana | 320 MiB | 200–291 MiB | 91% | 1–27% | see below; raised from 256m in this phase |
+| tempo | 256 MiB | 91–214 MiB | 84% | 0–3% | grows as blocks fill, then drops when one is flushed; 115 MiB of it is process memory, the rest page cache |
+| redpanda | 768 MiB | 122–130 MiB | 17% | 1–9% | |
+| otel-collector | 160 MiB | 82–92 MiB | 57% | 2–12% | `memory_limiter` at 120 MiB; reading log files adds page cache on start |
+| loki | 192 MiB | 65–89 MiB | 47% | 1–4% | |
+| prometheus | 256 MiB | 61–71 MiB | 28% | 0–5% | 3,769 head series (redpanda 2,481, payment 533, order 502, inventory 116, notification 60) |
+| inventory-service | 128 MiB | 56–58 MiB | 46% | 2–25% | |
+| postgres | 256 MiB | 56–58 MiB | 23% | 1–6% | |
+| notification-service | 96 MiB | 53–54 MiB | 56% | 1–24% | |
+| payment-provider-sim | 96 MiB | 34–35 MiB | 37% | 0–23% | |
+| load-generator (k6) | 128 MiB | 12–21 MiB | 17% | 1–5% | only during `make load` |
+| alertmanager | 48 MiB | 14–16 MiB | 34% | 0–3% | |
+| redis | 96 MiB | 6–7 MiB | 7% | 0–2% | |
+| redpanda-init | 64 MiB | — | — | — | one-shot job |
+| **Total** | **3,504 MiB** long-running, 3,632 with k6 | **1,532–1,759 MiB** | | | sum of the 15 running containers in each sample |
+
+What this says:
+
+- `core` + `obs` uses about 1.6–1.7 GiB against 3.42 GiB of limits for the
+  long-running containers. That is inside the ~3.5 GiB budget, but with little
+  left: Phase 3's `chaos` profile (~0.2 GiB planned) does not fit on top
+  without a change, to be planned then.
+- The observability stack itself (collector, Prometheus, Alertmanager, Loki,
+  Tempo, Grafana) used 0.51–0.72 GiB of its 1.2 GiB of limits.
+- **Grafana grows into the room it gets.** At 256m, in three runs, it peaked at
+  237–243 MiB, its cgroup peak equalled the limit and `memory.events` counted
+  7,128 reclaims at the limit; its anonymous memory (which can't be reclaimed)
+  reached 229 MiB, leaving ~27 MiB before an OOM kill. Two fixes were measured
+  and made no difference, so neither was kept: `GOMEMLIMIT=200MiB` (it bounds
+  only the main process; Grafana also runs a process per bundled datasource
+  plugin) and disabling the 11 unused plugins. At 320m its anonymous memory was
+  240 MiB, ~80 MiB from the limit. No container was OOM-killed in any run.
+- A peak near the limit is not always danger: the collector's cgroup also
+  peaked at its limit and Tempo's at 98%, but with page cache that the kernel
+  reclaims. The number that matters is anonymous memory: collector 91 MiB of
+  160, Tempo 115 MiB of 256.
+- The Java services are now the tightest by design (84% and 76%), but flat.
+  payment-service is 6 points below the MemoryNearLimit alert (90% for 5 min).
+- Disk: images 7.0 GB, build cache 4.8 GB, volumes 0.4 GB with 24 h retention.
+  Loki stops ingesting above 90% disk use (ADR 0006).
+
 ## Planned budget for later phases (not measured yet)
 
 These are planning limits, replaced by measurements as each phase lands.
-Phase 1 has landed; its row now points to the measured table.
+Phases 1 and 2 have landed; their rows point to the measured tables.
 
 | Profile | Containers | Planned limits |
 |---|---|---|
 | core (Phase 1) | measured above | 2,464 MiB (2.4 GiB) |
-| obs (Phase 2) | OTel Collector, Prometheus, Loki, Tempo, Grafana, Alertmanager | ~1.0 GiB |
+| obs (Phase 2) | measured above | 1,232 MiB (1.2 GiB) |
 | chaos (Phase 3) | Toxiproxy, fault injector | ~0.2 GiB |
 | agent (Phases 4–7) | MCP server, agent, console | ~0.5 GiB |
 
-`core` + `obs` together are planned at ~3.4 GiB, just inside the per-task
-budget. If a measurement breaks the budget, the fix is proposed and agreed
+`core` + `obs` together came out at 3.42 GiB of limits for the long-running
+containers, just inside the per-task budget. If a measurement breaks the budget, the fix is proposed and agreed
 before anything changes.
