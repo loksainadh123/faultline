@@ -108,3 +108,9 @@ outbox:
     batch-size: 50
     send-timeout: 5s
     retention: 24h
+
+# Feature flags (FeatureFlags): the fault injector and scripts/deploy.sh write this
+# file; Compose mounts their directory read-only. No file, no flags.
+faultline:
+  flags:
+    file: ${FLAGS_FILE:/etc/faultline/flags/order-service.json}
