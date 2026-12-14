@@ -123,9 +123,9 @@ test-obs: env-check ## Follow one order through traces, logs and metrics; run ev
 
 # promtool from the Prometheus image, so its version matches the server's.
 PROMTOOL := docker run --rm --entrypoint promtool -v "$(CURDIR)/infra/prometheus:/etc/prometheus:ro" -w /etc/prometheus prom/prometheus:v3.17.0
-test-rules: ## Check the Prometheus config and alert rules, run their unit tests (no stack needed)
+test-rules: ## Check the Prometheus config, run the alert rules' and the chaos signals' promtool tests (no stack needed)
 	$(PROMTOOL) check config prometheus.yml
-	$(PROMTOOL) test rules tests/alerts.test.yml
+	$(PROMTOOL) test rules tests/alerts.test.yml tests/chaos-signals.test.yml
 
 test-alerts: env-check ## Stop inventory-service, wait for ServiceDown at the agent's webhook, restart, wait for resolved (run `make up-obs` first)
 	./scripts/test-alerts.sh

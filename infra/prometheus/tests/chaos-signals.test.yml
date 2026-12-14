@@ -1,0 +1,32 @@
+# promtool tests for the chaos CLI's signal queries (chaos/src/chaos/signals.py): `make
+# test-rules`. chaos/tests/test_signals.py checks each expr here is the CLI's, word for word.
+# Series are sampled every 15 s, like the real scrape. Values are bytes.
+
+evaluation_interval: 15s
+
+tests:
+  - name: memory_pressure sees a leak climbing to its limit, not a flat JVM at 84%
+    interval: 15s
+    input_series:
+      # inventory-service: 60 MiB, then the measured leak (~7 MiB per scrape) from 60 s.
+      - series: 'container_memory_working_set_bytes{job="inventory-service"}'
+        values: "62914560 62914560 62914560 62914560 79691776 87031808 94371840 101711872 109051904 117440512 "
+      - series: 'container_memory_limit_bytes{job="inventory-service"}'
+        values: "134217728x9"
+      # payment-service: flat at 374-377 MiB of 448 (84%), as measured under load.
+      - series: 'container_memory_working_set_bytes{job="payment-service"}'
+        values: "393216000 395313152 392167424 394264576 395313152 393216000 394264576 392167424 395313152 394264576 "
+      - series: 'container_memory_limit_bytes{job="payment-service"}'
+        values: "469762048x9"
+    promql_expr_test:
+      # 97 of 128 MiB (76%): climbing, but not yet near the limit.
+      - expr: &memory_pressure >-
+          max by (job) (max_over_time(container_memory_working_set_bytes[1m])) / max by (job) (max_over_time(container_memory_limit_bytes[1m])) > 0.8 and max by (job) (max_over_time(container_memory_working_set_bytes[1m])) - max by (job) (min_over_time(container_memory_working_set_bytes[1m])) > 8388608
+        eval_time: 105s
+        exp_samples: []
+      # 104 of 128 MiB (81%), up 21 MiB in a minute. payment-service: 84%, but flat.
+      - expr: *memory_pressure
+        eval_time: 120s
+        exp_samples:
+          - labels: '{job="inventory-service"}'
+            value: 0.8125

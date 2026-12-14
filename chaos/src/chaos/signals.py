@@ -2,9 +2,9 @@
 
 Each query returns one series per affected service (label ``job``) while the symptom is
 present, and nothing otherwise. The thresholds are the alert rules' (300 ms p99, 5% errors,
-50 messages of lag), but the windows are 1 minute instead of 5: these checks confirm that an
-injected fault has its effect, and that it is gone after the revert, so they should follow
-the system closely. Paging is the alert rules' job.
+50 messages of lag; memory is the exception, see below), but the windows are 1 minute instead
+of 5: these checks confirm that an injected fault has its effect, and that it is gone after
+the revert, so they should follow the system closely. Paging is the alert rules' job.
 
 A check looks at every service, not only the one a fault should hit. Where a symptom shows
 up is part of what the agent has to work out; the run record keeps it.
@@ -66,12 +66,18 @@ QUERIES: dict[Signal, str] = {
     Signal.DLQ_GROWTH: (
         'label_replace(sum(increase(redpanda_kafka_records_produced_total{redpanda_topic="payments.dlq"}[1m])) > 0, "job", "payment-service", "", "")'  # noqa: E501
     ),
-    # Working set above 90% of the limit at some scrape in the last minute. The max over the
-    # window, because a leak can go from 90% to an OOM kill between two scrapes, and the
-    # service reports these itself, so a killed one stops reporting.
+    # Near the limit and still climbing: working set above 80% of the limit, and more than
+    # 8 MiB of growth within the last minute. Lower than the MemoryNearLimit alert's 90%:
+    # without swap (ADR 0008) a leak is OOM-killed at about 90%, often before a scrape sees it
+    # above (measured: 88%, then killed within 15 s). The growth condition is what keeps a
+    # healthy JVM out: payment-service sits flat at ~84%, moving 3 MiB at most. Max and min
+    # over the window, because the service reports these itself and stops when it is killed.
+    # Tested with promtool: infra/prometheus/tests/chaos-signals.test.yml.
     Signal.MEMORY_PRESSURE: (
         "max by (job) (max_over_time(container_memory_working_set_bytes[1m]))"
-        " / max by (job) (max_over_time(container_memory_limit_bytes[1m])) > 0.9"
+        " / max by (job) (max_over_time(container_memory_limit_bytes[1m])) > 0.8"
+        " and max by (job) (max_over_time(container_memory_working_set_bytes[1m]))"
+        " - max by (job) (min_over_time(container_memory_working_set_bytes[1m])) > 8388608"
     ),
     # More than half a core, averaged over a minute (Python: seconds; JVM: nanoseconds).
     Signal.CPU_SATURATION: (
