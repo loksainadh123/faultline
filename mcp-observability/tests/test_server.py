@@ -1,0 +1,209 @@
+from typing import Any
+
+import httpx
+import pytest
+from mcp import Client
+from mcp.server.mcpserver import MCPServer
+from mcp_types import CallToolResult, TextContent
+from starlette.testclient import TestClient
+
+from mcp_observability.config import Settings
+from mcp_observability.metrics import MetricTemplate
+from mcp_observability.server import create_app, create_server
+from mcp_observability.topology import ConsumerGroup, Service
+
+from conftest import NOW, TOPOLOGY_FILE, FakePrometheus, matrix
+
+TOOL_NAMES = {"get_service_topology", "query_metrics", "get_kafka_lag"}
+
+
+def make_server(settings: Settings, prometheus: FakePrometheus) -> MCPServer:
+    return create_server(settings, transport=prometheus.transport(), now=lambda: NOW)
+
+
+async def call(server: MCPServer, name: str, arguments: dict[str, Any]) -> CallToolResult:
+    async with Client(server) as client:
+        return await client.call_tool(name, arguments)
+
+
+def text(result: CallToolResult) -> str:
+    return "\n".join(b.text for b in result.content if isinstance(b, TextContent))
+
+
+async def test_lists_the_tools_with_closed_input_schemas(
+    settings: Settings, prometheus: FakePrometheus
+) -> None:
+    async with Client(make_server(settings, prometheus)) as client:
+        tools = {t.name: t for t in (await client.list_tools()).tools}
+    assert set(tools) == TOOL_NAMES
+    for tool in tools.values():
+        assert tool.annotations is not None and tool.annotations.read_only_hint is True
+        assert tool.output_schema is not None
+        assert tool.description
+
+    schema = tools["query_metrics"].input_schema
+    defs = schema["$defs"]
+    assert set(defs["MetricTemplate"]["enum"]) == {t.value for t in MetricTemplate}
+    assert set(defs["Service"]["enum"]) == {s.value for s in Service}
+    assert schema["properties"]["minutes"]["minimum"] == 1
+    assert schema["properties"]["minutes"]["maximum"] == 60
+    assert "circuit_breaker_state" in (tools["query_metrics"].description or "")
+    lag_defs = tools["get_kafka_lag"].input_schema["$defs"]
+    assert set(lag_defs["ConsumerGroup"]["enum"]) == {g.value for g in ConsumerGroup}
+    assert tools["get_service_topology"].input_schema.get("properties", {}) == {}
+
+
+async def test_topology(settings: Settings, prometheus: FakePrometheus) -> None:
+    result = await call(make_server(settings, prometheus), "get_service_topology", {})
+    assert not result.is_error
+    content = result.structured_content
+    assert content is not None
+    assert "redis" in content["nodes"]
+    assert content["tool_call_id"].startswith("tc_")
+    assert prometheus.requests == []
+
+
+async def test_query_metrics(settings: Settings, prometheus: FakePrometheus) -> None:
+    prometheus.respond = lambda _: httpx.Response(
+        200, json=matrix(({"state": "open"}, [0, 1, 1]), ({"state": "closed"}, [1, 0, 0]))
+    )
+    result = await call(
+        make_server(settings, prometheus),
+        "query_metrics",
+        {"template": "circuit_breaker_state", "service": "payment-service", "minutes": 10},
+    )
+    assert not result.is_error
+    content = result.structured_content
+    assert content is not None
+    assert content["template"] == "circuit_breaker_state"
+    assert [s["labels"]["state"] for s in content["series"]] == ["open", "closed"]
+    assert content["promql"] == prometheus.queries[0]
+    assert prometheus.requests[0].url.params["step"] == "20s"
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        ({"template": "up", "service": "redis"}, "Input should be"),
+        ({"template": "rate(up[1m])", "service": "order-service"}, "Input should be"),
+        ({"template": "up", "service": "order-service", "minutes": 600}, "less than or equal"),
+        ({"template": "up", "service": "order-service", "promql": "up"}, "unknown argument"),
+    ],
+)
+async def test_query_metrics_refuses_anything_outside_its_schema(
+    settings: Settings, prometheus: FakePrometheus, arguments: dict[str, Any], message: str
+) -> None:
+    result = await call(make_server(settings, prometheus), "query_metrics", arguments)
+    assert result.is_error
+    assert message in text(result)
+    assert "tool_call_id: tc_" in text(result)
+    assert prometheus.requests == []
+
+
+async def test_get_kafka_lag(settings: Settings, prometheus: FakePrometheus) -> None:
+    prometheus.respond = lambda q: httpx.Response(
+        200,
+        json=matrix(
+            ({"redpanda_topic": "orders.created"}, [3, 0])
+            if "committed_offset" in q
+            else ({}, [0, 120])
+        ),
+    )
+    result = await call(
+        make_server(settings, prometheus), "get_kafka_lag", {"consumer_group": "payment-service"}
+    )
+    assert not result.is_error
+    content = result.structured_content
+    assert content is not None
+    measures = {m["name"]: m for m in content["measures"]}
+    assert list(measures) == ["total_lag", "max_partition_lag", "commit_rate", "members"]
+    assert measures["total_lag"]["series"][0]["last"] == 120
+    assert measures["commit_rate"]["series"][0]["labels"] == {"redpanda_topic": "orders.created"}
+    assert all('redpanda_group="payment-service"' in q for q in prometheus.queries)
+
+
+async def test_a_backend_outage_is_reported_not_raised(
+    settings: Settings, prometheus: FakePrometheus
+) -> None:
+    def refuse(_: str) -> httpx.Response:
+        raise httpx.ConnectError("connection refused")
+
+    prometheus.respond = refuse
+    result = await call(
+        make_server(settings, prometheus),
+        "query_metrics",
+        {"template": "up", "service": "order-service"},
+    )
+    assert result.is_error
+    assert "Prometheus is unreachable (ConnectError)" in text(result)
+
+
+async def test_large_results_are_truncated_to_the_configured_size(
+    prometheus: FakePrometheus,
+) -> None:
+    settings = Settings(topology_file=str(TOPOLOGY_FILE), max_result_bytes=4096)
+    prometheus.respond = lambda _: httpx.Response(
+        200, json=matrix(*(({"uri": f"/u{i}"}, list(range(30))) for i in range(10)))
+    )
+    result = await call(
+        make_server(settings, prometheus),
+        "query_metrics",
+        {"template": "p99_latency", "service": "order-service"},
+    )
+    content = result.structured_content
+    assert content is not None
+    assert content["truncated"] is True
+    assert 0 < len(content["series"]) < 10
+
+
+def test_a_broken_topology_file_stops_startup(tmp_path: Any, prometheus: FakePrometheus) -> None:
+    path = tmp_path / "topology.yaml"
+    path.write_text("nodes:\n  a: {kind: service, description: d, consumes: [t]}\n")
+    with pytest.raises(ValueError, match="nothing produces"):
+        make_server(Settings(topology_file=str(path)), prometheus)
+
+
+@pytest.fixture
+def http_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    monkeypatch.setenv("TOPOLOGY_FILE", str(TOPOLOGY_FILE))
+    monkeypatch.setenv("MCP_ALLOWED_HOSTS", "mcp-observability:8087")
+    return TestClient(create_app(), base_url="http://mcp-observability:8087")
+
+
+RPC_HEADERS = {"Accept": "application/json, text/event-stream"}
+
+
+def test_http_health(http_client: TestClient) -> None:
+    with http_client as client:
+        response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "UP"}
+
+
+def test_http_tool_call_round_trip(http_client: TestClient) -> None:
+    with http_client as client:
+        response = client.post(
+            "/mcp",
+            headers=RPC_HEADERS,
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "get_service_topology", "arguments": {}},
+            },
+        )
+    assert response.status_code == 200
+    result = response.json()["result"]
+    assert result["isError"] is False
+    assert result["structuredContent"]["tool_call_id"].startswith("tc_")
+
+
+def test_http_rejects_unknown_host_headers(http_client: TestClient) -> None:
+    # DNS rebinding protection: a browser tricked into calling the server sends its own host.
+    with http_client as client:
+        response = client.post(
+            "/mcp",
+            headers={**RPC_HEADERS, "Host": "evil.example"},
+            json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+        )
+    assert response.status_code == 421
