@@ -196,3 +196,99 @@ including alert delivery and the deploy log) pass on `ubuntu-latest`.
 
 _To fill in: which files I read line by line, what I questioned or changed,
 anything I didn't understand at first and how I resolved it._
+
+## Phase 3: Fault injection (2026-12-14)
+
+### AI's account
+
+**What the AI did:** proposed the Phase 3 plan in four slices (3a Toxiproxy
+and runtime flags; 3b the chaos CLI and four scenarios; 3c planted bugs and
+ten more scenarios; 3d live runs, memory budget and docs) and stopped for my
+review after each. It wrote the `chaos/` package and its tests, the 14
+scenario files, the planted bugs and their tests in all four services, the
+chaos smoke test, `deploy.sh --flag`, the Make targets, the CI steps,
+ADRs 0007 and 0008 and these notes. It ran every scenario live and read the
+run records, logs and deploy rows to confirm that each fault did what its
+ground truth says.
+
+**What I decided:** Toxiproxy only in chaos mode, flags as files, the CLI on
+the host and 14 scenarios (ADR 0007); approving PyYAML, pydantic, httpx and
+the Toxiproxy image; counting a 409 "in progress" answer as a circuit breaker
+failure; turning off swap for every container (ADR 0008); shrinking k6 and
+Redis to fit the budget during chaos runs; `GOMEMLIMIT` for Tempo after it was
+OOM-killed; defining memory pressure as "near the limit and still climbing";
+closing other apps during live runs; pushing only after reviewing each
+slice.
+
+**Bugs found in AI-generated code during this phase:**
+
+1. **Restarting Toxiproxy broke Redis (3a).** `make up-chaos` restarted
+   Toxiproxy, which came back with a new IP, and payment-service's Redis
+   client kept using the old one. Proxies are now reloaded through the API.
+2. **A smoke check passed for the wrong reason (3a).** "Cutting Redis makes
+   payment not ready" passed because payment was already not ready (bug 1).
+   Each check now requires the service to be ready before the cut.
+3. **A smoke check assumed a 503 (3a).** order-service's readiness endpoint
+   doesn't answer at all with its database cut. Not ready now means no 200
+   within 3 s.
+4. **Logging set up after the app was built (3a, Phase 1 code).** Lines
+   logged while the Python apps were built were dropped.
+5. **The load generator couldn't start in chaos mode (3b).** It was started
+   with the chaos Compose file but without the chaos profile, and Compose
+   refused: "depends on undefined service toxiproxy".
+6. **Warm-up looked like a fault (3b).** A cold service's first slow requests
+   fell inside the scenario window. Runs now wait for 60 s with every signal
+   and alert clear.
+7. **The shop sold out under load (3b, Phase 1 code).** 1,000 units per SKU
+   lasted about 20 minutes and hid provider faults. Seed is now a million.
+8. **The circuit breaker couldn't see a slow provider (3b, Phase 1 code).**
+   409 "in progress" answers counted as successes; the breaker never opened.
+9. **A consumer died after the laptop slept (3b, Phase 1 code).**
+   `CommitFailedError` after a rebalance ended the consumer task. It is now
+   logged and consumption goes on.
+10. **A run died on one failed HTTP probe (3b).** After the laptop slept, a
+    timeout aborted the run with no record. A failed probe is now retried.
+11. **The memory limits weren't limits (3c).** The budget assumed a container
+    over its limit is OOM-killed, but Docker allows as much swap again by
+    default, so the memory-leak scenario never ended in a kill. Swap is now
+    off for every container (ADR 0008).
+12. **A red-herring scenario whose noise couldn't happen (3c).** It paired
+    inventory warnings with a Redis outage, which stops every payment before
+    it reaches inventory. The run passed; reading the logs showed zero
+    warnings. The real fault is now a slow orders database.
+13. **No headroom for Tempo once swap was off (3d).** The AI turned swap off
+    after measuring steady load only. Tempo was OOM-killed six minutes into
+    the first full scenario run and stayed down; nothing alerted, because the
+    observability containers aren't scraped. Fixed with `GOMEMLIMIT`.
+14. **A recommended threshold that fired on a healthy service (3d).** The
+    AI recommended lowering the memory check from 90% to 80% without checking
+    the services at rest. payment-service's JVM sits flat at 84%, so every
+    run refused to start, which cost a 20-minute rerun. The check now also
+    requires growth, with promtool tests for both cases.
+15. **An existing test file overwritten (3d).** While adding a test, the AI
+    wrote `chaos/tests/test_signals.py` without reading it first and deleted
+    its two tests. The test count (61 instead of 63) gave it away; the file
+    was restored from git and the new test appended.
+
+**Unsupported claims caught before they were committed:** a commit message
+called the two CI scenarios "the fastest" (the live runs didn't support it);
+two draft sentences in ADR 0007 overstated what the tests and runs had shown;
+a draft of these notes blamed slow recoveries on latency checks when the
+cause is the alerts' 5-minute windows. All were corrected against the run
+records and metrics.
+
+**An environment finding:** the first full run was corrupted by the laptop,
+not the code. macOS was swapping the Docker VM (8.6 of 10 GB swap in use,
+1.6 GiB moved per minute), which paused both JVMs for 1–3 s. The AI found it
+by ruling out the heap (52 MiB in use) and reading `vm_stat`; the reruns
+passed with other apps closed (`docs/RESOURCES.md`).
+
+**Verified in CI (GitHub Actions):** lint, secret scan, every service suite,
+the chaos CLI's tests, promtool alert tests, and the full stack smoke test in
+chaos mode, including two live scenarios (`redis-down`, `provider-errors`),
+pass on `ubuntu-latest`.
+
+### My review
+
+_To fill in: which files I read line by line, what I questioned or changed,
+anything I didn't understand at first and how I resolved it._

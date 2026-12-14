@@ -8,7 +8,9 @@ macOS, the editor, Claude Code and a browser need the rest. Rules:
 - the full stack (`up-all`) runs only for short live eval runs, or remotely.
 
 `mem_limit` is a ceiling, not a reservation: a container that needs more is
-killed (OOM), and one that needs less leaves the rest free. Measured numbers
+killed (OOM), and one that needs less leaves the rest free. That holds only
+because every container also sets `memswap_limit` to the same value; Docker
+otherwise allows as much swap again (ADR 0008, since Phase 3). Measured numbers
 below come from `make mem` (`docker stats`, which excludes the page cache).
 
 ## Phase 0: `core` profile (measured)
@@ -119,18 +121,109 @@ What this says:
 - Disk: images 7.0 GB, build cache 4.8 GB, volumes 0.4 GB with 24 h retention.
   Loki stops ingesting above 90% disk use (ADR 0006).
 
+## Phase 3: `core` + `obs` + `chaos` under load (measured)
+
+Measured 2026-12-14 on the same laptop and OrbStack VM (5228404736 bytes,
+8 CPUs), after the first two budget changes below (Tempo's `GOMEMLIMIT` came
+later, see "Through the 14 scenarios"). `make up-chaos` from scratch,
+a one-minute warm-up at 10 orders/s, then k6 at 2 orders/s for 3 minutes
+(361 requests, 0 failed, p95 23.4 ms) while every dashboard query ran every
+30 s. `docker stats` sampled every container 8 times, 20 s apart. After the
+run, each container's cgroup was read for swap, OOM kills and anonymous
+memory.
+
+| Container | `mem_limit` | Measured under load | Peak / limit | Anonymous memory after the run | Notes |
+|---|---|---|---|---|---|
+| payment-service | 448 MiB | 374–377 MiB | 84% | 375 MiB | flat, as in Phase 2 |
+| order-service | 384 MiB | 284–290 MiB | 76% | 284 MiB | |
+| grafana | 320 MiB | 274–283 MiB | 88% | 275 MiB | the tightest: ~45 MiB from an OOM kill, see below |
+| redpanda | 768 MiB | 139–141 MiB | 18% | 139 MiB | |
+| loki | 192 MiB | 114–136 MiB | 71% | 93 MiB | the rest is page cache |
+| tempo | 256 MiB | 111–122 MiB | 48% | 112 MiB | |
+| otel-collector | 160 MiB | 75–93 MiB | 58% | 84 MiB | |
+| postgres | 256 MiB | 80–84 MiB | 33% | 27 MiB | |
+| prometheus | 256 MiB | 59–72 MiB | 28% | 66 MiB | |
+| inventory-service | 128 MiB | 60–63 MiB | 50% | 58 MiB | |
+| notification-service | 96 MiB | 53–54 MiB | 56% | 52 MiB | |
+| payment-provider-sim | 96 MiB | 33–37 MiB | 38% | 33 MiB | |
+| load-generator (k6) | 64 MiB | 13–19 MiB | 30% | — | only during `make load` and chaos runs; was 128m |
+| alertmanager | 48 MiB | 13–16 MiB | 33% | 12 MiB | |
+| toxiproxy | 32 MiB | 7.5–8.6 MiB | 27% | 7 MiB | chaos mode only |
+| redis | 64 MiB | 5–6 MiB | 9% | 5 MiB | was 96m, `maxmemory` 64mb → 32mb; it held 1.1 MiB and 0 keys under load |
+| redpanda-init | 64 MiB | — | — | — | one-shot job |
+| **Total** | **3,504 MiB** long-running, 3,568 with k6 | **1,726–1,770 MiB** | | | sum of the 16 running containers in each sample |
+
+Every container: 0 bytes of swap, 0 OOM kills.
+
+Two changes in this phase, both measured first and agreed before they were
+made:
+
+- **No swap (ADR 0008).** Before it, under the same load, Grafana held
+  25–53 MiB in swap at its 320 MiB limit and Loki 3 MiB; after a long session
+  of chaos runs Redpanda held 96 MiB. The memory-leak scenario sat at 90% of
+  its limit without being killed, because the kernel swapped the leak out.
+  Now `memswap_limit` equals `mem_limit` everywhere, and the smoke tests check
+  it.
+- **The budget during a chaos run.** Toxiproxy (32 MiB) brought the
+  long-running limits to 3,536 MiB, and k6 (128 MiB), which every chaos run
+  starts, to 3,664 MiB, 80 MiB over 3.5 GiB (3,584 MiB). k6 never used more
+  than 21 MiB in any measurement and Redis held about 1 MiB, so k6 went to
+  64m and Redis to 64m: 3,568 MiB with k6 running.
+
+What this says:
+
+- The whole chaos-mode stack uses about 1.7 GiB against 3.42 GiB of limits
+  (3.48 GiB with k6). The six obs containers used 0.66–0.69 GiB.
+- **Grafana is the one to watch.** Without swap, its 275 MiB of anonymous
+  memory leaves about 45 MiB before an OOM kill. It wasn't killed in this
+  run or during the full run of all 14 scenarios (below). If it ever is,
+  ServiceDown doesn't cover it (Grafana is not scraped), so the place to see
+  it is `docker ps` or its cgroup's `oom_kill` count.
+- The memory alert (MemoryNearLimit, 90% for 5 minutes) watches the four app
+  services only; their highest ratio over the run was payment-service at 84%.
+
+### Through the 14 scenarios
+
+The table above is steady load. The scenarios push harder: errors make large
+trace spans and log lines, and two scenarios fill memory or CPU on purpose.
+After each set of runs every container's cgroup was read for OOM kills:
+
+- **Full run of all 14** (`make test-chaos`, 75 min): **Tempo was OOM-killed**
+  six minutes in (exit 137, `OOMKilled=true`) and stayed down, as its restart
+  policy is `no`. In Phase 2 it had peaked at 245 of 256 MiB with swap
+  available. It is one Go process, so it now runs with
+  `GOMEMLIMIT=200MiB`: its garbage collector works harder near 200 MiB
+  instead of the kernel killing it at 256. No other container was killed.
+- **Rerun of five scenarios** with `GOMEMLIMIT` set (22 min): no OOM kill
+  anywhere, apart from the memory-leak scenario's own kill of
+  inventory-service (counted by its run, and cleared by its restart). Tempo's
+  cgroup touched its 256 MiB limit and reclaimed page cache; its anonymous
+  memory was 133 MiB. Grafana's was 246 MiB of 320.
+
+**The Mac matters as much as the limits.** During the full run, macOS had
+8.6 of its 10 GB swap in use and moved about 1.6 GiB in and out per minute
+(`vm_stat`): a browser and other apps (about 5.8 GB together) competed with the
+OrbStack VM (about 4 GB). Inside the VM every process then stalled at once:
+both JVMs had 1–3 s garbage-collection pauses with only about 52 MiB of heap
+in use, and order-service's p99 spiked for 25 minutes. With those apps
+closed, macOS swapped out nothing in most minutes of the rerun. The
+container limits can't protect against the host swapping the whole VM, so
+live chaos runs and evals need the other apps closed.
+
 ## Planned budget for later phases (not measured yet)
 
 These are planning limits, replaced by measurements as each phase lands.
-Phases 1 and 2 have landed; their rows point to the measured tables.
+Phases 1–3 have landed; their rows point to the measured tables.
 
 | Profile | Containers | Planned limits |
 |---|---|---|
-| core (Phase 1) | measured above | 2,464 MiB (2.4 GiB) |
+| core (Phase 1) | measured above | 2,464 MiB (2.4 GiB); 2,368 MiB since Phase 3 shrank Redis and k6 |
 | obs (Phase 2) | measured above | 1,232 MiB (1.2 GiB) |
-| chaos (Phase 3) | Toxiproxy, fault injector | ~0.2 GiB |
+| chaos (Phase 3) | measured above | 32 MiB (Toxiproxy; the injector runs on the host), and k6 during runs |
 | agent (Phases 4–7) | MCP server, agent, console | ~0.5 GiB |
 
-`core` + `obs` together came out at 3.42 GiB of limits for the long-running
-containers, just inside the per-task budget. If a measurement breaks the budget, the fix is proposed and agreed
+With `chaos` on top of `core` + `obs`, the long-running containers come to
+3,504 MiB (3.42 GiB) of limits, and 3,568 MiB while k6 runs, just inside the
+per-task budget. The agent profile will not fit on top; Phase 4 plans which
+profiles run together. If a measurement breaks the budget, the fix is proposed and agreed
 before anything changes.

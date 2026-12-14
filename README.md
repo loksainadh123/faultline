@@ -9,13 +9,15 @@ investigate each alert through read-only tools. The agent must back its
 diagnosis with evidence that code verifies, and an evaluation harness scores it
 against the known root cause of every injected fault.
 
-> **Status: Phase 2 (observability) done.** The shop runs end to end: five
+> **Status: Phase 3 (fault injection) done.** The shop runs end to end: five
 > services on Redpanda, Postgres and Redis, a load generator and an end-to-end
 > check. Every order can be followed through metrics, traces and logs in
 > Grafana, six tested alerts are delivered to the webhook where the agent will
-> listen, and deploys are recorded. Faults, the agent and the evals are planned
-> and will be built phase by phase. No eval results exist yet; they will appear
-> here only once measured.
+> listen, and deploys are recorded. 14 labeled fault scenarios break the shop
+> on purpose, check that each fault had the effect its ground truth claims, and
+> always revert. The agent and the evals are planned and will be built phase
+> by phase. No eval results exist yet; they will appear here only once
+> measured.
 
 ## Target architecture
 
@@ -65,13 +67,27 @@ make test-alerts        # stop a service, wait for the page at the agent's webho
 make deploy SERVICE=order-service   # redeploy one service, recorded in the deploy log and Grafana
 ```
 
+With fault injection (`docs/learning/phase-3.md`, ADR 0007):
+
+```bash
+make up-chaos           # obs stack plus Toxiproxy in front of Postgres and Redis
+make test-chaos-wiring  # check every proxy route and runtime flag reload
+make chaos              # list the scenarios
+make chaos SCENARIO=redis-down   # run one: baseline, inject, check signals, revert, check recovery
+make test-chaos         # run all 14 in a row (about an hour); SCENARIOS="a b" picks some
+```
+
+Each run writes a record to `.chaos/runs/`. From the `chaos/` directory,
+`uv run chaos status` shows any active fault, and `uv run chaos revert`
+undoes it if a run was killed.
+
 Grafana is at http://localhost:3000 (dashboards open read-only without a
 login; the admin password is `GRAFANA_ADMIN_PASSWORD` in `.env`). Prometheus
 is at :9090, Alertmanager at :9093, all bound to 127.0.0.1.
 
 `make test` runs every service's own test suite (unit, integration and
 contract tests against real Postgres and Redpanda in Testcontainers) and the
-alert rules' unit tests. It doesn't need the stack, and it runs one service
+alert rules' and the chaos CLI's unit tests. It doesn't need the stack, and it runs one service
 at a time to fit in memory.
 `make help` lists every target.
 
@@ -85,13 +101,14 @@ start over from scratch: `docker compose --profile core down -v`.
 | `services/` | order-service and payment-service (Java), payment-provider-sim, inventory-service and notification-service (Python) |
 | `contracts/` | JSON Schemas and examples for every Kafka event, and the HTTP contracts between services |
 | `loadgen/` | k6 load script |
-| `infra/` | Postgres init scripts and deploy log schema, Redpanda topic setup, configs for the collector, Prometheus (with alert rules and their tests), Alertmanager, Loki, Tempo and Grafana (with dashboards) |
-| `scripts/` | Smoke tests for the stack, observability, alerting and deploys; end-to-end check; `deploy.sh`; shared helpers |
+| `infra/` | Postgres init scripts and deploy log schema, Redpanda topic setup, Toxiproxy proxies, configs for the collector, Prometheus (with alert rules and their tests), Alertmanager, Loki, Tempo and Grafana (with dashboards) |
+| `chaos/` | Fault injector CLI (Python, `uv`), its tests, and the 14 scenario files with their ground truth |
+| `scripts/` | Smoke tests for the stack, observability, alerting, deploys and chaos wiring; end-to-end check; `deploy.sh`; shared helpers |
 | `docs/adr/` | Architecture Decision Records |
 | `docs/RESOURCES.md` | Memory budget per container, with measured numbers |
 | `docs/learning/` | Interview-style notes written after each phase |
 
-Planned directories (`chaos/`, `mcp-observability/`,
+Planned directories (`mcp-observability/`,
 `agent/`, `evals/`, `console/`, `runbooks/`) are created in the phase that
 fills them.
 
@@ -102,7 +119,7 @@ fills them.
 | 0 | Foundation: Compose profiles, Postgres/Redis/Redpanda, CI skeleton | done |
 | 1 | Demo shop: services, outbox, idempotency, DLQ, resilience, tests | done |
 | 2 | Observability: OTel, Prometheus, Loki, Tempo, Grafana, alerts, deploy log | done |
-| 3 | Fault injector: 12+ labeled scenarios with automatic revert | planned |
+| 3 | Fault injector: 14 labeled scenarios, checked runs, automatic revert | done |
 | 4 | MCP tool server: read-only tools, runbooks, pgvector RAG | planned |
 | 5 | Incident agent: loop, guardrails, providers, evidence verification | planned |
 | 6 | Evaluation harness: live + replay, variants V0–V3, `EVALS.md` | planned |
