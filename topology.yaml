@@ -1,0 +1,71 @@
+# Static dependency graph of the shop, served by the MCP tool get_service_topology.
+# Node names match the chaos scenarios' ground truth (root_cause_service), so a
+# diagnosis can name any node here. Keep it in step with docker-compose.yml:
+# mcp-observability/tests/test_topology.py checks it is internally consistent.
+nodes:
+  order-service:
+    kind: service
+    runtime: java
+    description: Accepts orders (POST /orders) and settles them from payment results.
+    depends_on:
+      - {target: order-service-db, via: postgres, purpose: orders and outbox}
+      - {target: redpanda, via: kafka, purpose: events}
+    produces: [orders.created]
+    consumes: [payments.succeeded, payments.failed]
+
+  payment-service:
+    kind: service
+    runtime: java
+    description: Charges each order through the provider after reserving stock.
+    depends_on:
+      - {target: payment-service-db, via: postgres, purpose: payments and outbox}
+      - {target: redis, via: redis, purpose: per-order payment locks}
+      - {target: inventory-service, via: http, purpose: POST /reservations}
+      - {target: payment-provider-sim, via: http, purpose: charges (circuit breaker + retry)}
+      - {target: redpanda, via: kafka, purpose: events}
+    produces: [payments.succeeded, payments.failed, payments.dlq]
+    consumes: [orders.created]
+
+  inventory-service:
+    kind: service
+    runtime: python
+    description: Reserves stock for payment-service; commits or releases the reservation on the payment result.
+    depends_on:
+      - {target: inventory-service-db, via: postgres, purpose: stock and reservations}
+      - {target: redpanda, via: kafka, purpose: events}
+    produces: []
+    consumes: [payments.succeeded, payments.failed]
+
+  notification-service:
+    kind: service
+    runtime: python
+    description: Records one notification per payment event.
+    depends_on:
+      - {target: notification-service-db, via: postgres, purpose: notifications}
+      - {target: redpanda, via: kafka, purpose: events}
+    produces: []
+    consumes: [payments.succeeded, payments.failed]
+
+  payment-provider-sim:
+    kind: external
+    runtime: python
+    description: Stand-in for a third-party card processor.
+
+  order-service-db:
+    kind: database
+    description: orders database (one Postgres container hosts every service's database).
+  payment-service-db:
+    kind: database
+    description: payments database.
+  inventory-service-db:
+    kind: database
+    description: inventory database.
+  notification-service-db:
+    kind: database
+    description: notifications database.
+  redis:
+    kind: cache
+    description: Redis; holds payment-service's per-order locks.
+  redpanda:
+    kind: broker
+    description: Kafka-compatible broker carrying every event topic.
