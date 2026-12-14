@@ -13,12 +13,14 @@ from starlette.responses import JSONResponse, Response
 from mcp_observability.config import Settings
 from mcp_observability.db import Database
 from mcp_observability.deploys import make_get_recent_deploys
+from mcp_observability.embeddings import make_embedder
 from mcp_observability.http_json import Backend
 from mcp_observability.kafka import make_get_kafka_lag
 from mcp_observability.logging_setup import configure_logging
 from mcp_observability.loki import make_search_logs
 from mcp_observability.metrics import describe_templates, make_query_metrics
 from mcp_observability.prometheus import PrometheusClient
+from mcp_observability.runbook_search import make_search_runbooks
 from mcp_observability.tempo import make_find_slow_spans, make_get_trace
 from mcp_observability.toolkit import (
     ToolCallMiddleware,
@@ -49,6 +51,17 @@ def create_server(
     database = Database(
         settings.db_host, settings.db_port, settings.db_name, settings.db_user, settings.db_password
     )
+    embedder = make_embedder(
+        settings.embedding_provider,
+        settings.gemini_api_key,
+        requests_per_minute=settings.gemini_requests_per_minute,
+        # Two short tries, so a slow or rate-limited API comes back as its own message
+        # within the tool's time limit; a long rate-limit wait is reported, not waited out.
+        timeout_s=timeout / 2,
+        max_attempts=2,
+        max_wait_s=1,
+        transport=transport,
+    )
     # Read once at startup: a broken topology file should stop the server, not one tool call.
     topology = topology_result(load_topology(settings.topology_file))
 
@@ -67,6 +80,7 @@ def create_server(
         (make_get_trace(tempo), "Get trace", None),
         (make_find_slow_spans(tempo, now), "Find slow spans", None),
         (make_get_recent_deploys(database, now), "Recent deploys", None),
+        (make_search_runbooks(database, embedder), "Search runbooks", None),
     ]
     server = MCPServer(
         "faultline-observability",

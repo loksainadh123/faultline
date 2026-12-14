@@ -28,7 +28,7 @@ PYTHON_PROJECTS := $(addprefix services/,$(PYTHON_SERVICES)) chaos mcp-observabi
 # Testcontainers reuse keeps test databases/brokers running between test runs.
 MVN_ENV := MAVEN_OPTS="-Xmx512m" TESTCONTAINERS_REUSE_ENABLE=true
 
-.PHONY: help env-check up-core up-obs up-chaos up-agent load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification test-e2e test-obs test-rules test-alerts test-deploy test-chaos-wiring test-chaos-cli test-mcp test-mcp-live chaos test-chaos deploy fmt lint
+.PHONY: help env-check up-core up-obs up-chaos up-agent index-runbooks load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification test-e2e test-obs test-rules test-alerts test-deploy test-chaos-wiring test-chaos-cli test-mcp test-mcp-live chaos test-chaos deploy fmt lint
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -77,8 +77,14 @@ up-chaos: env-check | $(FLAGS_DIR) ## Obs stack plus Toxiproxy between services 
 # The obs stack plus the MCP tool server. --no-deps: the obs stack is already up, and
 # without it Compose would recreate the services with trace export off.
 up-agent: up-obs ## Obs stack plus the MCP tool server for the incident agent (http://localhost:8087/mcp)
-	./scripts/setup-mcp-reader.sh
+	./scripts/setup-agent-db.sh
 	$(AGENT) up -d --wait --build --no-deps mcp-observability
+	$(MAKE) index-runbooks
+
+# A one-shot job, so `run` rather than `up` (see redpanda-init above). Unchanged
+# runbook sections are not embedded again, so re-running it costs little.
+index-runbooks: env-check ## Embed runbooks/*.md for search_runbooks; re-run after editing a runbook (needs `make up-agent`)
+	$(AGENT) run --rm --build --no-deps runbook-indexer
 
 # Load against the running stack; override with e.g. `make load RATE=5 DURATION=3m`.
 RATE ?= 2

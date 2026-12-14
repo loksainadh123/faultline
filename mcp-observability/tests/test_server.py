@@ -6,13 +6,28 @@ from mcp import Client
 from mcp.server.mcpserver import MCPServer
 from mcp_types import CallToolResult, TextContent
 from starlette.testclient import TestClient
+from testcontainers.community.postgres import PostgresContainer
 
 from mcp_observability.config import Settings
+from mcp_observability.embeddings import HashingEmbedder
+from mcp_observability.indexer import index
 from mcp_observability.metrics import MetricTemplate
+from mcp_observability.runbooks import load
 from mcp_observability.server import create_app, create_server
 from mcp_observability.topology import ConsumerGroup, Service
 
-from conftest import NOW, TOPOLOGY_FILE, FakeHttp, FakePrometheus, matrix
+from conftest import (
+    INDEXER_PASSWORD,
+    NOW,
+    REPO_ROOT,
+    TOPOLOGY_FILE,
+    FakeHttp,
+    FakePrometheus,
+    database,
+    matrix,
+)
+
+RUNBOOKS = load(REPO_ROOT / "runbooks")
 
 TOOL_NAMES = {
     "get_service_topology",
@@ -22,6 +37,7 @@ TOOL_NAMES = {
     "get_trace",
     "find_slow_spans",
     "get_recent_deploys",
+    "search_runbooks",
 }
 
 
@@ -229,6 +245,10 @@ def test_http_rejects_unknown_host_headers(http_client: TestClient) -> None:
         ("get_trace", {"trace_id": "a" * 33}, "should match pattern"),
         ("find_slow_spans", {"service": "order-service", "min_duration_ms": 0}, "greater than"),
         ("get_recent_deploys", {"hours": 1000}, "less than or equal to 168"),
+        ("search_runbooks", {"query": "db"}, "at least 3 characters"),
+        ("search_runbooks", {"query": "x" * 301}, "at most 300 characters"),
+        ("search_runbooks", {"query": "redis\x1bdown"}, "should match pattern"),
+        ("search_runbooks", {"query": "redis down", "limit": 6}, "less than or equal to 5"),
     ],
 )
 async def test_new_tools_refuse_anything_outside_their_schema(
@@ -271,3 +291,40 @@ async def test_search_logs_through_the_server(settings: Settings, http: FakeHttp
     # Log lines are untrusted data: they are redacted like every other result.
     assert content["entries"][0]["message"] == "login for [EMAIL] password=[REDACTED] failed"
     assert http.requests[0].url.host == "localhost"
+
+
+async def test_search_runbooks_through_the_server(
+    settings: Settings, http: FakeHttp, postgres: PostgresContainer
+) -> None:
+    db = database(postgres)
+    await index(
+        database(postgres, "runbook_indexer", INDEXER_PASSWORD), HashingEmbedder(), RUNBOOKS
+    )
+    configured = settings.model_copy(
+        update={"db_host": db.host, "db_port": db.port, "db_password": db.password}
+    )
+    server = create_server(configured, transport=http.transport(), now=lambda: NOW)
+    result = await call(
+        server, "search_runbooks", {"query": "payments.dlq dead-lettered", "limit": 1}
+    )
+    assert not result.is_error, text(result)
+    content = result.structured_content
+    assert content is not None
+    assert content["model"] == "hashing-v1/768"
+    assert [hit["runbook"] for hit in content["hits"]] == ["poison_message"]
+    assert content["tool_call_id"].startswith("tc_")
+
+
+async def test_search_runbooks_reports_gemini_rate_limits(
+    settings: Settings, http: FakeHttp
+) -> None:
+    http.routes["/v1beta/models/"] = lambda _: httpx.Response(
+        429, headers={"Retry-After": "30"}, json={"error": {"message": "quota exceeded"}}
+    )
+    gemini = settings.model_copy(update={"embedding_provider": "gemini", "gemini_api_key": "k"})
+    server = create_server(gemini, transport=http.transport(), now=lambda: NOW)
+    result = await call(server, "search_runbooks", {"query": "redis down"})
+    assert result.is_error
+    # Reported at once: the 30 s wait doesn't fit in a tool call.
+    assert "(HTTP 429): quota exceeded (attempt 1 of 2); try again in 30s" in text(result)
+    assert len(http.requests) == 1

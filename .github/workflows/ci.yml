@@ -153,6 +153,8 @@ jobs:
         with:
           version: "0.13.15"
       - run: cp .env.example .env
+      # No Gemini key in CI: runbook search uses the local hashing embedder.
+      - run: sed -i 's/^EMBEDDING_PROVIDER=.*/EMBEDDING_PROVIDER=hashing/' .env
       - run: make up-agent
       # test-infra and test-e2e, not test: `make test` runs the service suites, which have
       # their own jobs.

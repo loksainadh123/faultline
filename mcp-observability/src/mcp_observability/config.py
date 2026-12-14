@@ -4,6 +4,8 @@ import os
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from mcp_observability.embeddings import Provider
+
 
 class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -19,6 +21,14 @@ class Settings(BaseModel):
     db_name: str = "faultline"
     db_user: str = "mcp_reader"
     db_password: str = Field(default="", repr=False)
+    # Runbook search turns text into vectors with this embedder (embeddings.py):
+    # "hashing" needs no key (unit tests, CI); "gemini" needs GEMINI_API_KEY.
+    embedding_provider: Provider = "hashing"
+    gemini_api_key: str = Field(default="", repr=False)
+    # Client-side cap on embedding requests; Google doesn't publish the free tier's.
+    gemini_requests_per_minute: int = Field(default=30, ge=1, le=3000)
+    # Where the indexer (make index-runbooks) reads runbooks/*.md; the server doesn't.
+    runbooks_dir: str = "../runbooks"
     # Static dependency graph of the shop (repository root); Compose mounts it read-only.
     topology_file: str = "../topology.yaml"
     # Every tool call is cut off after this long, whatever it is waiting for.
@@ -46,6 +56,14 @@ class Settings(BaseModel):
             db_name=os.environ.get("DB_NAME", defaults.db_name),
             db_user=os.environ.get("DB_USER", defaults.db_user),
             db_password=os.environ.get("DB_PASSWORD", defaults.db_password),
+            embedding_provider=os.environ.get(  # type: ignore[arg-type]  # validated
+                "EMBEDDING_PROVIDER", defaults.embedding_provider
+            ),
+            gemini_api_key=os.environ.get("GEMINI_API_KEY", defaults.gemini_api_key),
+            gemini_requests_per_minute=int(
+                os.environ.get("GEMINI_REQUESTS_PER_MINUTE", defaults.gemini_requests_per_minute)
+            ),
+            runbooks_dir=os.environ.get("RUNBOOKS_DIR", defaults.runbooks_dir),
             topology_file=os.environ.get("TOPOLOGY_FILE", defaults.topology_file),
             tool_timeout_s=float(os.environ.get("TOOL_TIMEOUT_S", defaults.tool_timeout_s)),
             http_timeout_s=float(os.environ.get("HTTP_TIMEOUT_S", defaults.http_timeout_s)),

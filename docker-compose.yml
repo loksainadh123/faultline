@@ -510,6 +510,9 @@ services:
       DB_NAME: faultline
       DB_USER: mcp_reader
       DB_PASSWORD: ${MCP_DB_PASSWORD:?set it in .env}
+      # Queries are embedded with the same model as the runbook index.
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-gemini}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       TOPOLOGY_FILE: /etc/faultline/topology.yaml
       # Host headers the server answers (DNS rebinding protection): the agent's
       # container calls it by service name, the host through the published port.
@@ -524,6 +527,32 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # One-shot job (make index-runbooks): embeds runbooks/*.md into runbook_chunks for
+  # search_runbooks, then exits. Same image as mcp-observability, another entry point.
+  runbook-indexer:
+    build: ./mcp-observability
+    image: faultline/mcp-observability:dev
+    profiles: [agent]
+    command: ["python", "-m", "mcp_observability.indexer"]
+    restart: "no"
+    mem_limit: 96m
+    memswap_limit: 96m
+    logging: *logging
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres
+      DB_NAME: faultline
+      # runbook_indexer can write runbook_chunks and nothing else (runbook-index.sql).
+      DB_USER: runbook_indexer
+      DB_PASSWORD: ${RUNBOOK_DB_PASSWORD:?set it in .env}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-gemini}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      RUNBOOKS_DIR: /etc/faultline/runbooks
+    volumes:
+      - ./runbooks:/etc/faultline/runbooks:ro
 
 volumes:
   pgdata:

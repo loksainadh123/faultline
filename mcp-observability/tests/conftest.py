@@ -99,6 +99,7 @@ def settings() -> Settings:
 SUPERUSER_PASSWORD = "superuser-test-only"
 SVC_PASSWORD = "svc-test-only"
 READER_PASSWORD = "reader-test-only"
+INDEXER_PASSWORD = "indexer-test-only"
 
 
 def run_sql_file(
@@ -166,6 +167,7 @@ def postgres() -> Iterator[PostgresContainer]:
         superuser(container, "REVOKE ALL ON DATABASE orders FROM PUBLIC")
         for name, environment in [
             ("mcp-reader.sql", {"MCP_DB_PASSWORD": READER_PASSWORD}),
+            ("runbook-index.sql", {"RUNBOOK_DB_PASSWORD": INDEXER_PASSWORD}),
         ]:
             code, output = run_sql_file(container, name, environment)
             assert code == 0, output

@@ -51,3 +51,8 @@ async def read(
         raise ToolCallError(f"{what} database is unreachable ({type(exc).__name__})") from None
     except psycopg.Error as exc:
         raise ToolCallError(f"reading {what} failed ({type(exc).__name__})") from None
+
+
+def vector_literal(vector: list[float]) -> str:
+    """pgvector's text form, '[0.1,-0.2,...]': no Python adapter package needed."""
+    return "[" + ",".join(f"{x:.7g}" for x in vector) + "]"

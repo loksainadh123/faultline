@@ -26,6 +26,7 @@ TOOLS = {
     "get_trace",
     "find_slow_spans",
     "get_recent_deploys",
+    "search_runbooks",
 }
 APPS = {"order-service", "payment-service", "inventory-service", "notification-service"}
 # "- <template>: <meaning> (<unit>; <service>, <service>)" lines of the description.

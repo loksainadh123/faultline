@@ -1,6 +1,6 @@
 -- The MCP server's database role: it may read the deploy log and nothing else.
 --
--- Applied by `make up-agent` (scripts/setup-mcp-reader.sh) on every start, so it
+-- Applied by `make up-agent` (scripts/setup-agent-db.sh) on every start, so it
 -- must be idempotent; the init scripts run only on an empty volume. Run as the
 -- superuser against the faultline database, with MCP_DB_PASSWORD in psql's
 -- environment and this directory as the working directory (\ir deploys.sql).
