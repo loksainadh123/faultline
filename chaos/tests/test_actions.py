@@ -7,11 +7,15 @@ from chaos.actions import PROVIDER_CONFIG, Injector
 from chaos.flags import FlagFiles
 from chaos.scenario import (
     AddToxic,
+    Deploy,
     DisableProxy,
     EnableProxy,
+    NeedsRestart,
     ProviderSettings,
     RemoveToxic,
+    Restart,
     RestoreProvider,
+    Rollback,
     SetFlags,
     SetProvider,
     UnsetFlags,
@@ -48,10 +52,47 @@ class FakeProvider:
         self.current = config
 
 
+class FakeServices:
+    def __init__(self) -> None:
+        self.calls: list[tuple[Any, ...]] = []
+
+    def deploy(self, service: str, version: str, flags: dict[str, bool | int]) -> None:
+        self.calls.append(("deploy", service, version, flags))
+
+    def rollback(self, service: str, flags: frozenset[str]) -> None:
+        self.calls.append(("rollback", service, flags))
+
+    def restart(self, service: str) -> None:
+        self.calls.append(("restart", service))
+
+
 def make(tmp_path: Path) -> tuple[Injector, FakeToxiproxy, FakeProvider, ActiveScenario]:
     toxiproxy, provider = FakeToxiproxy(), FakeProvider()
-    injector = Injector(toxiproxy, provider, FlagFiles(tmp_path))  # type: ignore[arg-type]
+    injector = Injector(toxiproxy, provider, FlagFiles(tmp_path), FakeServices())  # type: ignore[arg-type]
     return injector, toxiproxy, provider, ActiveScenario("s", "t", [])
+
+
+def test_deploys_rollbacks_and_restarts(tmp_path: Path) -> None:
+    services = FakeServices()
+    injector = Injector(FakeToxiproxy(), FakeProvider(), FlagFiles(tmp_path), services)  # type: ignore[arg-type]
+    active = ActiveScenario("s", "t", [])
+    injector.inject(
+        Deploy(action="deploy", service="payment-service", version="2.4.0", flags={"x": True}),
+        active,
+        lambda: None,
+    )
+    injector.inject(
+        NeedsRestart(action="needs_restart", service="inventory-service"), active, lambda: None
+    )
+    injector.revert(
+        Rollback(action="rollback", service="payment-service", flags=frozenset({"x"})), active
+    )
+    injector.revert(Restart(action="restart", service="inventory-service"), active)
+    assert services.calls == [
+        ("deploy", "payment-service", "2.4.0", {"x": True}),
+        ("rollback", "payment-service", frozenset({"x"})),
+        ("restart", "inventory-service"),
+    ]
 
 
 def test_toxics_and_proxies(tmp_path: Path) -> None:

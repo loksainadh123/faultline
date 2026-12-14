@@ -7,26 +7,34 @@ from chaos.clients import Provider, Toxiproxy
 from chaos.flags import FlagFiles
 from chaos.scenario import (
     AddToxic,
+    Deploy,
     DisableProxy,
     EnableProxy,
     InjectAction,
+    NeedsRestart,
     RemoveToxic,
+    Restart,
     RestoreProvider,
     RevertAction,
+    Rollback,
     SetFlags,
     SetProvider,
     UnsetFlags,
 )
+from chaos.stack import Services
 from chaos.state import ActiveScenario
 
 PROVIDER_CONFIG = "provider_config"
 
 
 class Injector:
-    def __init__(self, toxiproxy: Toxiproxy, provider: Provider, flags: FlagFiles) -> None:
+    def __init__(
+        self, toxiproxy: Toxiproxy, provider: Provider, flags: FlagFiles, services: Services
+    ) -> None:
         self._toxiproxy = toxiproxy
         self._provider = provider
         self._flags = flags
+        self._services = services
 
     def inject(
         self, action: InjectAction, active: ActiveScenario, persist: Callable[[], None]
@@ -49,6 +57,10 @@ class Injector:
                 self._provider.put_config(current | changes)
             case SetFlags():
                 self._flags.set(action.service, dict(action.flags))
+            case Deploy():
+                self._services.deploy(action.service, action.version, dict(action.flags))
+            case NeedsRestart():
+                pass  # a declaration; its revert step does the work
 
     def revert(self, action: RevertAction, active: ActiveScenario) -> None:
         match action:
@@ -62,3 +74,7 @@ class Injector:
                     self._provider.put_config(active.saved[PROVIDER_CONFIG])
             case UnsetFlags():
                 self._flags.unset(action.service, action.flags)
+            case Rollback():
+                self._services.rollback(action.service, action.flags)
+            case Restart():
+                self._services.restart(action.service)

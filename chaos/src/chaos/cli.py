@@ -28,7 +28,7 @@ from chaos.flags import FlagFiles
 from chaos.runner import ChaosError, Runner, RunRecord, SystemClock
 from chaos.scenario import Scenario, ScenarioError, load_scenarios
 from chaos.signals import Signal, observe
-from chaos.stack import LoadGenerator, has_traffic, not_ready
+from chaos.stack import LoadGenerator, Services, has_traffic, not_ready
 from chaos.state import StateFile
 
 # chaos/src/chaos/cli.py -> the repository root. uv installs this project in editable mode,
@@ -71,7 +71,10 @@ def main(argv: list[str] | None = None) -> int:
         runner = Runner(
             probe=LiveProbe(http, prometheus),
             injector=Injector(
-                toxiproxy, Provider(http, "http://127.0.0.1:8085"), FlagFiles(CHAOS_DIR / "flags")
+                toxiproxy,
+                Provider(http, "http://127.0.0.1:8085"),
+                FlagFiles(CHAOS_DIR / "flags"),
+                Services(ROOT),
             ),
             load=load,
             state=StateFile(CHAOS_DIR / "state.json"),

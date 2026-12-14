@@ -83,6 +83,32 @@ def test_a_valid_scenario_loads_with_reverts_in_any_order() -> None:
             "undo exactly",
         ),
         (lambda d: d["revert"].append(dict(d["revert"][1])), "undo exactly"),
+        # a deploy with flags is undone by a rollback of the same flags
+        (
+            lambda d: d["inject"].append(
+                {
+                    "action": "deploy",
+                    "service": "payment-service",
+                    "version": "2.0",
+                    "flags": {"x": 1},
+                }
+            ),
+            "undo exactly",
+        ),
+        (
+            lambda d: d["inject"].append(
+                {"action": "deploy", "service": "payment-service", "version": "a b"}
+            ),
+            "version",
+        ),
+        # a restart must come after the flags are gone
+        (
+            lambda d: (
+                d["inject"].append({"action": "needs_restart", "service": "inventory-service"}),
+                d["revert"].insert(0, {"action": "restart", "service": "inventory-service"}),
+            ),
+            "restart steps must come last",
+        ),
         # a revert step can't be used to inject, nor the other way round
         (lambda d: d["inject"].append({"action": "enable_proxy", "proxy": "redis"}), "inject"),
         (lambda d: d["revert"].append({"action": "disable_proxy", "proxy": "redis"}), "revert"),
@@ -93,6 +119,27 @@ def test_rejects(change: Any, message: str) -> None:
     change(data)
     with pytest.raises(ValidationError, match=message):
         Scenario.model_validate(data)
+
+
+def test_a_deploy_without_flags_needs_no_revert_step() -> None:
+    data = valid()
+    data["inject"].insert(
+        0, {"action": "deploy", "service": "notification-service", "version": "1.9.2"}
+    )
+    Scenario.model_validate(data)
+
+
+def test_a_deploy_with_flags_is_undone_by_a_rollback_and_restarts_go_last() -> None:
+    data = valid()
+    data["inject"] += [
+        {"action": "deploy", "service": "payment-service", "version": "2.0", "flags": {"x": 1}},
+        {"action": "needs_restart", "service": "inventory-service"},
+    ]
+    data["revert"] += [
+        {"action": "rollback", "service": "payment-service", "flags": ["x"]},
+        {"action": "restart", "service": "inventory-service"},
+    ]
+    Scenario.model_validate(data)
 
 
 def test_a_file_whose_id_differs_from_its_name_is_rejected(tmp_path: Path) -> None:

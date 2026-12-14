@@ -129,11 +129,61 @@ class SetFlags(_Strict):
         return UnsetFlags(action="unset_flags", service=self.service, flags=frozenset(self.flags))
 
 
+class Rollback(_Strict):
+    """Deploys the service again without the flags, through scripts/deploy.sh: recorded in the
+    deploy log, as a real rollback would be."""
+
+    action: Literal["rollback"]
+    service: Service
+    flags: frozenset[FlagName] = Field(min_length=1)
+
+
+class Deploy(_Strict):
+    """A deploy through scripts/deploy.sh: rebuilds and restarts the service, and records it
+    in the deploy log with its version and changed flags, where the agent can find it.
+
+    Without flags it changes nothing but adds a deploy to the log: noise for a red-herring
+    scenario, with nothing to undo.
+    """
+
+    action: Literal["deploy"]
+    service: Service
+    version: Annotated[str, Field(pattern=r"^[A-Za-z0-9._-]{1,64}$")]
+    flags: dict[FlagName, StrictBool | StrictInt] = Field(default_factory=dict)
+
+    def undo(self) -> "Rollback | None":
+        if not self.flags:
+            return None
+        return Rollback(action="rollback", service=self.service, flags=frozenset(self.flags))
+
+
+class Restart(_Strict):
+    """Restarts the service's container, or starts it if it died. Not a deploy: nothing is
+    recorded, as when an operator restarts a process."""
+
+    action: Literal["restart"]
+    service: Service
+
+
+class NeedsRestart(_Strict):
+    """Changes nothing itself. Declares that the fault leaves state inside the process that
+    removing its flag can't undo (leaked memory), or may kill it (an OOM kill): the revert must
+    restart the service, after unsetting the flags."""
+
+    action: Literal["needs_restart"]
+    service: Service
+
+    def undo(self) -> "Restart":
+        return Restart(action="restart", service=self.service)
+
+
 InjectAction = Annotated[
-    AddToxic | DisableProxy | SetProvider | SetFlags, Field(discriminator="action")
+    AddToxic | DisableProxy | SetProvider | SetFlags | Deploy | NeedsRestart,
+    Field(discriminator="action"),
 ]
 RevertAction = Annotated[
-    RemoveToxic | EnableProxy | RestoreProvider | UnsetFlags, Field(discriminator="action")
+    RemoveToxic | EnableProxy | RestoreProvider | UnsetFlags | Rollback | Restart,
+    Field(discriminator="action"),
 ]
 REVERT_ACTIONS: TypeAdapter[list[RevertAction]] = TypeAdapter(list[RevertAction])
 
@@ -163,10 +213,15 @@ class Scenario(_Strict):
     @model_validator(mode="after")
     def _revert_undoes_inject(self) -> Self:
         # The same steps in any order. (Actions hold dicts, so they can't go in a set.)
-        undos = [action.undo() for action in self.inject]
+        undos = [u for action in self.inject if (u := action.undo()) is not None]
         same = len(self.revert) == len(undos) and all(u in self.revert for u in undos)
         if not same:
             raise ValueError(f"revert must undo exactly what inject does, in any order: {undos}")
+        # Order matters for one thing: a restart before the flags are gone would start the
+        # process with the fault still on.
+        kinds = [isinstance(step, Restart) for step in self.revert]
+        if kinds != sorted(kinds):
+            raise ValueError("restart steps must come last in revert")
         return self
 
 

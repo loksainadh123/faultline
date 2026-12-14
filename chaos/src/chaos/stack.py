@@ -38,12 +38,51 @@ def _run(args: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(args, capture_output=True, text=True, check=False)
 
 
-class LoadGenerator:
-    """The Compose load-generator (k6), run in the background for as long as a scenario runs.
+def compose(root: Path) -> list[str]:
+    """``docker compose`` as `make up-chaos` runs it: same project, files and profiles, so
+    every command reaches the running stack. (chaos is needed too: the chaos file's services
+    depend on toxiproxy, which only that profile defines.)"""
+    return [
+        "docker", "compose", "--project-directory", str(root),
+        "-f", str(root / "docker-compose.yml"),
+        "-f", str(root / "docker-compose.chaos.yml"),
+        "--profile", "core", "--profile", "obs", "--profile", "chaos",
+    ]  # fmt: skip
 
-    Started with both Compose files, like `make up-chaos`, so it joins the same project and
-    network as the stack it loads.
-    """
+
+class Services:
+    """Deploys, rollbacks and restarts of the app services."""
+
+    def __init__(self, root: Path, run: Run = _run) -> None:
+        self._root = root
+        self._run = run
+
+    def deploy(self, service: str, version: str, flags: dict[str, bool | int]) -> None:
+        args = [str(self._root / "scripts" / "deploy.sh"), service, version]
+        for name, value in flags.items():
+            args += ["--flag", f"{name}={str(value).lower()}"]
+        self._check(args, f"deploy of {service}")
+
+    def rollback(self, service: str, flags: frozenset[str]) -> None:
+        """A new deploy without the flags. Its version is deploy.sh's default, the checked-out
+        commit, like a rollback to what is in git."""
+        args = [str(self._root / "scripts" / "deploy.sh"), service]
+        for name in sorted(flags):
+            args += ["--unset-flag", name]
+        self._check(args, f"rollback of {service}")
+
+    def restart(self, service: str) -> None:
+        self._check([*compose(self._root), "restart", service], f"restart of {service}")
+
+    def _check(self, args: list[str], what: str) -> None:
+        result = self._run(args)
+        if result.returncode != 0:
+            raise RuntimeError(f"{what} failed: {(result.stderr or result.stdout).strip()}")
+
+
+class LoadGenerator:
+    """The Compose load-generator (k6), run in the background for as long as a scenario runs,
+    in the same project and network as the stack it loads."""
 
     NAME = "faultline-chaos-load"
 
@@ -54,11 +93,7 @@ class LoadGenerator:
     def start(self, rate: int) -> None:
         self.stop()  # a leftover from a killed run would double the load
         args = [
-            "docker", "compose", "--project-directory", str(self._root),
-            "-f", str(self._root / "docker-compose.yml"),
-            "-f", str(self._root / "docker-compose.chaos.yml"),
-            # chaos too: the chaos file's services depend on toxiproxy, which only it defines.
-            "--profile", "core", "--profile", "chaos",
+            *compose(self._root),
             "run", "-d", "--rm", "--no-deps", "--name", self.NAME,
             # Longer than any run; stop() ends it.
             "-e", f"RATE={rate}", "-e", "DURATION=3h",

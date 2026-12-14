@@ -21,6 +21,10 @@ class Signal(StrEnum):
     CONSUMER_LAG = "consumer_lag"
     DB_POOL_SATURATION = "db_pool_saturation"
     CIRCUIT_BREAKER_OPEN = "circuit_breaker_open"
+    DLQ_GROWTH = "dlq_growth"
+    MEMORY_PRESSURE = "memory_pressure"
+    CPU_SATURATION = "cpu_saturation"
+    SERVICE_DOWN = "service_down"
 
 
 # Real traffic only: health checks and scrapes are left out, as in the alert rules.
@@ -57,6 +61,25 @@ QUERIES: dict[Signal, str] = {
     Signal.CIRCUIT_BREAKER_OPEN: (
         'max by (job) (max_over_time(resilience4j_circuitbreaker_state{state="open"}[1m])) > 0'
     ),
+    # Anything dead-lettered in the last minute. payment-service is the only producer to the
+    # DLQ (as in the DLQGrowth alert), so the series is labeled with it.
+    Signal.DLQ_GROWTH: (
+        'label_replace(sum(increase(redpanda_kafka_records_produced_total{redpanda_topic="payments.dlq"}[1m])) > 0, "job", "payment-service", "", "")'  # noqa: E501
+    ),
+    # Working set above 90% of the limit at some scrape in the last minute. The max over the
+    # window, because a leak can go from 90% to an OOM kill between two scrapes, and the
+    # service reports these itself, so a killed one stops reporting.
+    Signal.MEMORY_PRESSURE: (
+        "max by (job) (max_over_time(container_memory_working_set_bytes[1m]))"
+        " / max by (job) (max_over_time(container_memory_limit_bytes[1m])) > 0.9"
+    ),
+    # More than half a core, averaged over a minute (Python: seconds; JVM: nanoseconds).
+    Signal.CPU_SATURATION: (
+        "sum by (job) (rate(process_cpu_seconds_total[1m])) > 0.5"
+        " or sum by (job) (rate(process_cpu_time_ns_total[1m])) / 1e9 > 0.5"
+    ),
+    # Not scrapable, or alive with a dead Kafka consumer (as in the ServiceDown alert).
+    Signal.SERVICE_DOWN: "up == 0 or consumer_running == 0",
 }
 
 
