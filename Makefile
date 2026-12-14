@@ -7,8 +7,13 @@ SHELL := /bin/bash
 COMPOSE := docker compose
 CORE := $(COMPOSE) --profile core
 OBS := $(COMPOSE) --profile core --profile obs
-# "*" enables every profile, so down/logs also reach services from later phases.
-ALL := $(COMPOSE) --profile '*'
+# Chaos mode: docker-compose.chaos.yml adds Toxiproxy and routes three dependency
+# connections through it.
+CHAOS_FILES := -f docker-compose.yml -f docker-compose.chaos.yml
+CHAOS := $(COMPOSE) $(CHAOS_FILES) --profile core --profile obs --profile chaos
+# "*" enables every profile, and the chaos file is included, so down/logs also reach
+# Toxiproxy and services from later phases.
+ALL := $(COMPOSE) $(CHAOS_FILES) --profile '*'
 # Feature flag files (docker-compose.yml, x-flags-volume). Created here, by the user:
 # a bind-mount source Docker has to create itself is owned by root on Linux.
 FLAGS_DIR := .chaos/flags
@@ -20,7 +25,7 @@ PYTHON_SERVICES := payment-provider-sim inventory-service notification-service
 # Testcontainers reuse keeps test databases/brokers running between test runs.
 MVN_ENV := MAVEN_OPTS="-Xmx512m" TESTCONTAINERS_REUSE_ENABLE=true
 
-.PHONY: help env-check up-core up-obs load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification test-e2e test-obs test-rules test-alerts test-deploy deploy fmt lint
+.PHONY: help env-check up-core up-obs up-chaos load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification test-e2e test-obs test-rules test-alerts test-deploy deploy fmt lint
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -52,6 +57,19 @@ up-obs: env-check | $(FLAGS_DIR) ## Core stack plus collector, Prometheus, Alert
 	@# wait until healthy again, so an edited config always takes effect.
 	$(OBS) restart $(OBS_SERVICES)
 	TRACES_EXPORT_ENABLED=true $(OBS) up -d --wait --scale redpanda-init=0 --scale load-generator=0
+
+# The obs stack plus Toxiproxy in the path of three dependency connections, for the
+# fault injector. A later `make up-obs` or `make up-core` routes them directly again.
+up-chaos: env-check | $(FLAGS_DIR) ## Obs stack plus Toxiproxy between services and their dependencies (fault injection)
+	$(CORE) run --rm redpanda-init
+	TRACES_EXPORT_ENABLED=true $(CHAOS) up -d --wait --build --scale redpanda-init=0 --scale load-generator=0
+	$(CHAOS) restart $(OBS_SERVICES)
+	TRACES_EXPORT_ENABLED=true $(CHAOS) up -d --wait --scale redpanda-init=0 --scale load-generator=0
+	@# Toxiproxy is not restarted: it could come back with a new IP, and payment-service's
+	@# Redis client keeps reconnecting to the old one (measured: still refused after
+	@# minutes). Its API reloads the proxies instead, so an edited toxiproxy.json takes
+	@# effect, and every chaos session starts with all proxies enabled and no toxics.
+	curl -fsS -o /dev/null -X POST --data-binary @infra/toxiproxy/toxiproxy.json http://127.0.0.1:8474/populate
 
 # Load against the running stack; override with e.g. `make load RATE=5 DURATION=3m`.
 RATE ?= 2

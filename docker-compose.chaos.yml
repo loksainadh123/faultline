@@ -1,0 +1,63 @@
+# Chaos mode, layered on docker-compose.yml by `make up-chaos`: Toxiproxy joins
+# the stack and three dependency connections go through it, so the fault
+# injector (chaos/) can slow them down or cut them without touching the
+# services. Without this file every service talks to its dependencies directly.
+#
+# One proxy per fault target (infra/toxiproxy/toxiproxy.json): order-service's
+# and inventory-service's connections to Postgres get separate proxies, so a
+# fault can hit one service's database and not the others.
+
+services:
+  toxiproxy:
+    image: ghcr.io/shopify/toxiproxy:2.13.0
+    profiles: [chaos]
+    mem_limit: 32m
+    # Same as x-logging in docker-compose.yml (anchors don't cross files): its
+    # logs reach Loki like every other container's.
+    logging:
+      driver: json-file
+      options:
+        labels: com.docker.compose.service
+        max-size: 20m
+        max-file: "5"
+    command: ["-host=0.0.0.0", "-config=/config/toxiproxy.json"]
+    volumes:
+      - ./infra/toxiproxy:/config:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    # The control API, for the fault injector on the host. The proxy ports stay
+    # inside the Compose network.
+    ports:
+      - "127.0.0.1:8474:8474"
+    healthcheck:
+      # The image has no shell; its own CLI lists the proxies through the API.
+      test: ["CMD", "/toxiproxy-cli", "list"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  order-service:
+    depends_on:
+      toxiproxy:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://toxiproxy:15432/orders
+
+  inventory-service:
+    depends_on:
+      toxiproxy:
+        condition: service_healthy
+    environment:
+      DB_HOST: toxiproxy
+      DB_PORT: "15433"
+
+  payment-service:
+    depends_on:
+      toxiproxy:
+        condition: service_healthy
+    environment:
+      SPRING_DATA_REDIS_HOST: toxiproxy
+      SPRING_DATA_REDIS_PORT: "16379"
