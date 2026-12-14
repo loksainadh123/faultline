@@ -25,8 +25,12 @@ CREATE TABLE IF NOT EXISTS reservation_items (
 );
 
 -- Same SKUs as order-service's catalog. Each service owns its own copy of what it needs.
+-- A million each: the load generator (about 8 units/s at 2 orders/s) would sell out
+-- 1,000 in about 20 minutes, and an out-of-stock order never reaches the payment
+-- provider, which would hide provider faults. A million lasts about two weeks of load.
 INSERT INTO stock (sku, available) VALUES
-    ('SKU-0001', 1000), ('SKU-0002', 1000), ('SKU-0003', 1000), ('SKU-0004', 1000),
-    ('SKU-0005', 1000), ('SKU-0006', 1000), ('SKU-0007', 1000), ('SKU-0008', 1000),
-    ('SKU-0009', 1000), ('SKU-0010', 1000)
+    ('SKU-0001', 1000000), ('SKU-0002', 1000000), ('SKU-0003', 1000000),
+    ('SKU-0004', 1000000), ('SKU-0005', 1000000), ('SKU-0006', 1000000),
+    ('SKU-0007', 1000000), ('SKU-0008', 1000000), ('SKU-0009', 1000000),
+    ('SKU-0010', 1000000)
 ON CONFLICT (sku) DO NOTHING;
