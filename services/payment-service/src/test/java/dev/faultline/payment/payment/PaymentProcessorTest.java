@@ -195,6 +195,23 @@ class PaymentProcessorTest extends IntegrationTest {
     }
 
     @Test
+    void repeatedInProgressAnswersOpenTheBreaker() {
+        // What a slow provider looks like after the first timeout: our retries find the first
+        // attempt still running.
+        WIREMOCK.stubFor(post("/charges").willReturn(aResponse().withStatus(409)));
+
+        for (int i = 0; i < 4; i++) { // the breaker's minimum-number-of-calls in tests
+            UUID orderId = UUID.randomUUID();
+            assertThatThrownBy(() -> processor.process(TestOrders.order(orderId)))
+                    .isInstanceOf(TransientException.class)
+                    .hasMessageContaining("still processing");
+            WIREMOCK.verify(exactly(1), chargesFor(orderId)); // an answer, so not retried
+            assertThat(payment(orderId)).isEmpty();
+        }
+        assertThat(providerBreaker().getState()).isEqualTo(CircuitBreaker.State.OPEN);
+    }
+
+    @Test
     void anOpenBreakerFailsANewOrderWithoutCallingTheProvider() {
         UUID orderId = UUID.randomUUID();
         providerBreaker().transitionToOpenState();

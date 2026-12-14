@@ -133,6 +133,8 @@ resilience4j:
         record-exceptions:
           - dev.faultline.payment.provider.ProviderServerErrorException
           - org.springframework.web.client.ResourceAccessException
+        # And a "409 still in progress" answer: a symptom of a slow provider (see the class).
+        record-result-predicate: dev.faultline.payment.provider.InProgressIsAFailure
   retry:
     instances:
       provider:
