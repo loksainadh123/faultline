@@ -25,6 +25,20 @@ from inventory_service.telemetry import consumer_span
 log = logging.getLogger(__name__)
 
 TOPICS = ("payments.succeeded", "payments.failed")
+OUTCOMES = ("success", "invalid", "error")
+
+
+def _start_series_at_zero() -> None:
+    """prometheus_client creates a labelled series on first use, and a series that first
+    appears at 1 has no rate. Without this, after a restart or deploy the first message
+    of each kind (the first failure, say) would be invisible to rate() and the alerts."""
+    for topic in TOPICS:
+        MESSAGE_SECONDS.labels(topic)
+        for outcome in OUTCOMES:
+            MESSAGES.labels(topic, outcome)
+
+
+_start_series_at_zero()
 _RETRY_INITIAL_S = 1.0
 _RETRY_MAX_S = 30.0
 

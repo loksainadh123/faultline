@@ -1,6 +1,8 @@
 """GET /metrics: what Prometheus scrapes and the alert rules query."""
 
 import asyncio
+import subprocess
+import sys
 import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -140,3 +142,25 @@ def test_an_unlimited_container_reports_no_limit(tmp_path: Path) -> None:
 
 def test_outside_a_container_nothing_is_reported(tmp_path: Path) -> None:
     assert "container_memory" not in scrape_collector(ContainerMemoryCollector(tmp_path))
+
+
+def test_every_consumer_series_exists_at_zero_from_the_start() -> None:
+    # A fresh interpreter: this process's registry has seen other tests' messages.
+    code = (
+        "import notification_service.consumer\n"
+        "from prometheus_client import REGISTRY, generate_latest\n"
+        "print(generate_latest(REGISTRY).decode())"
+    )
+    scraped = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    ).stdout
+    samples = {
+        (s.name, tuple(sorted(s.labels.items()))): s.value
+        for family in text_string_to_metric_families(scraped)
+        for s in family.samples
+    }
+    for topic in ("payments.succeeded", "payments.failed"):
+        assert samples[("consumer_message_handling_seconds_count", (("topic", topic),))] == 0
+        for outcome in ("success", "invalid", "error"):
+            key = ("consumer_messages_total", (("outcome", outcome), ("topic", topic)))
+            assert samples[key] == 0
