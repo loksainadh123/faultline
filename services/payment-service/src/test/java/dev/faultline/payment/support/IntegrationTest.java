@@ -6,10 +6,15 @@ import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
+import dev.faultline.payment.flags.FeatureFlags;
 import dev.faultline.payment.orders.OrderCreatedParser;
 import dev.faultline.payment.outbox.OutboxRepository;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -21,6 +26,7 @@ import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.serialization.StringDeserializer;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfigureMetrics;
@@ -104,9 +110,17 @@ public abstract class IntegrationTest {
     protected static final WireMockServer WIREMOCK =
             new WireMockServer(wireMockConfig().dynamicPort());
 
+    /** This JVM's own flags file; absent (no flags) unless a test sets some. */
+    private static final Path FLAGS_FILE;
+
     static {
         Startables.deepStart(POSTGRES, REDPANDA, REDIS).join();
         WIREMOCK.start();
+        try {
+            FLAGS_FILE = Files.createTempDirectory("payment-flags").resolve("flags.json");
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     @DynamicPropertySource
@@ -119,6 +133,7 @@ public abstract class IntegrationTest {
         registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
         registry.add("clients.provider.base-url", WIREMOCK::baseUrl);
         registry.add("clients.inventory.base-url", WIREMOCK::baseUrl);
+        registry.add("faultline.flags.file", FLAGS_FILE::toString);
     }
 
     /** Topics are created explicitly, as infra/redpanda/create-topics.sh does for the stack. */
@@ -151,6 +166,7 @@ public abstract class IntegrationTest {
     @MockitoSpyBean protected OutboxRepository outboxRepository;
 
     @Autowired protected JdbcClient jdbc;
+    @Autowired private FeatureFlags flags;
     @Autowired private CircuitBreakerRegistry breakers;
     @Autowired private KafkaListenerEndpointRegistry listeners;
 
@@ -184,6 +200,18 @@ public abstract class IntegrationTest {
                                         {"status": "succeeded", "charge_id": "ch_test"}
                                         """)));
         providerBreaker().reset();
+    }
+
+    /** Writes the flags file and applies it at once, as the service would within a second. */
+    protected void setFlags(String json) throws IOException {
+        Files.writeString(FLAGS_FILE, json);
+        flags.reload();
+    }
+
+    @AfterEach
+    void clearFlags() throws IOException {
+        Files.deleteIfExists(FLAGS_FILE);
+        flags.reload();
     }
 
     protected CircuitBreaker providerBreaker() {

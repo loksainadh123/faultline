@@ -1,6 +1,7 @@
 package dev.faultline.payment.payment;
 
 import dev.faultline.payment.errors.TransientException;
+import dev.faultline.payment.flags.FeatureFlags;
 import dev.faultline.payment.inventory.InventoryClient;
 import dev.faultline.payment.orders.OrderCreated;
 import dev.faultline.payment.provider.ChargeRequest;
@@ -36,6 +37,8 @@ public class PaymentProcessor {
     private final InventoryClient inventory;
     private final ProviderGateway provider;
     private final PaymentRecorder recorder;
+    private final FeatureFlags flags;
+    private final Receipts receipts;
     private final Clock clock;
 
     public PaymentProcessor(
@@ -44,12 +47,16 @@ public class PaymentProcessor {
             InventoryClient inventory,
             ProviderGateway provider,
             PaymentRecorder recorder,
+            FeatureFlags flags,
+            Receipts receipts,
             Clock clock) {
         this.lock = lock;
         this.payments = payments;
         this.inventory = inventory;
         this.provider = provider;
         this.recorder = recorder;
+        this.flags = flags;
+        this.receipts = receipts;
         this.clock = clock;
     }
 
@@ -61,6 +68,9 @@ public class PaymentProcessor {
                         order.orderId(),
                         order.eventId());
                 return;
+            }
+            if (flags.isOn("new_receipt_format")) {
+                log.info("receipt: {}", receipts.line(order)); // throws: see Receipts
             }
             if (inventory.reserve(order) == InventoryClient.Reservation.OUT_OF_STOCK) {
                 fail(order, FailureReason.OUT_OF_STOCK, null);

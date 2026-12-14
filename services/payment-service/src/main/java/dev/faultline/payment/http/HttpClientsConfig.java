@@ -1,7 +1,9 @@
 package dev.faultline.payment.http;
 
+import dev.faultline.payment.flags.FeatureFlags;
 import io.micrometer.observation.ObservationRegistry;
 import java.net.http.HttpClient;
+import java.time.Duration;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -27,18 +29,41 @@ public class HttpClientsConfig {
     @Qualifier("provider")
     RestClient providerRestClient(
             ClientProperties properties, JsonMapper json, ObservationRegistry observations) {
-        return build(properties.provider(), json, observations);
+        ClientProperties.Client provider = properties.provider();
+        return build(provider, provider.readTimeout(), json, observations);
     }
 
+    /**
+     * The {@code inventory_timeout_ms} flag overrides the configured read timeout. It is read once,
+     * here at startup, like the setting it replaces, so it changes only through a deploy (which
+     * restarts the service and records the change). The fault injector's misconfigured-timeout
+     * scenario sets it to 5 ms.
+     */
     @Bean
     @Qualifier("inventory")
     RestClient inventoryRestClient(
-            ClientProperties properties, JsonMapper json, ObservationRegistry observations) {
-        return build(properties.inventory(), json, observations);
+            ClientProperties properties,
+            FeatureFlags flags,
+            JsonMapper json,
+            ObservationRegistry observations) {
+        ClientProperties.Client inventory = properties.inventory();
+        return build(
+                inventory,
+                readTimeout(inventory, flags, "inventory_timeout_ms"),
+                json,
+                observations);
+    }
+
+    static Duration readTimeout(ClientProperties.Client client, FeatureFlags flags, String flag) {
+        long millis = flags.number(flag, -1);
+        return millis > 0 ? Duration.ofMillis(millis) : client.readTimeout();
     }
 
     private static RestClient build(
-            ClientProperties.Client client, JsonMapper json, ObservationRegistry observations) {
+            ClientProperties.Client client,
+            Duration readTimeout,
+            JsonMapper json,
+            ObservationRegistry observations) {
         HttpClient httpClient =
                 HttpClient.newBuilder()
                         // The JDK client defaults to HTTP/2 and, on plain http://, first sends an
@@ -48,7 +73,7 @@ public class HttpClientsConfig {
                         .connectTimeout(client.connectTimeout())
                         .build();
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
-        requestFactory.setReadTimeout(client.readTimeout());
+        requestFactory.setReadTimeout(readTimeout);
         return RestClient.builder()
                 .baseUrl(client.baseUrl())
                 .requestFactory(requestFactory)

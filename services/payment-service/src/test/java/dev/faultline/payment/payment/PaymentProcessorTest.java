@@ -103,6 +103,19 @@ class PaymentProcessorTest extends IntegrationTest {
     }
 
     @Test
+    void theNewReceiptFormatFailsEveryOrderBeforeAnythingIsReservedOrCharged() throws Exception {
+        UUID orderId = UUID.randomUUID();
+        setFlags("{\"new_receipt_format\": true}");
+
+        assertThatThrownBy(() -> processor.process(TestOrders.order(orderId)))
+                .isInstanceOf(NullPointerException.class);
+
+        assertThat(payment(orderId)).isEmpty();
+        WIREMOCK.verify(exactly(0), reservationsFor(orderId));
+        WIREMOCK.verify(exactly(0), chargesFor(orderId));
+    }
+
+    @Test
     void outOfStockFailsThePaymentWithoutCharging() {
         UUID orderId = UUID.randomUUID();
         WIREMOCK.stubFor(post("/reservations").willReturn(aResponse().withStatus(409)));
