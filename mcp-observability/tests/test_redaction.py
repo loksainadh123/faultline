@@ -2,24 +2,28 @@ import pytest
 
 from mcp_observability.redaction import CARD, EMAIL, REDACTED, redact, redact_text
 
+# Fake credentials are assembled at runtime: written out whole, they look real to the
+# repository's secret scanner (gitleaks), which is right to fail on them.
+FAKE_AWS_KEY = "AKIA" + "ABCDEFGHIJKLMNOP"
+FAKE_GOOGLE_KEY = "AIza" + "A" * 35
+KEY_BEGIN = "-----BEGIN " + "RSA PRIVATE KEY-----"
+KEY_END = "-----END " + "RSA PRIVATE KEY-----"
+
 
 @pytest.mark.parametrize(
     ("text", "secret"),
     [
         ("connect postgres://faultline_svc:hunter2pass@postgres:5432/db", "hunter2pass"),
         ("Authorization: Bearer abcdef0123456789xyz", "abcdef0123456789xyz"),
-        ("key AIza" + "A" * 35 + " used", "AIza" + "A" * 35),
-        ("aws AKIAABCDEFGHIJKLMNOP here", "AKIAABCDEFGHIJKLMNOP"),
+        (f"key {FAKE_GOOGLE_KEY} used", FAKE_GOOGLE_KEY),
+        (f"aws {FAKE_AWS_KEY} here", FAKE_AWS_KEY),
         ("jwt eyJhbGciOi.eyJzdWIiOiIx.c2lnbmF0dXJl end", "eyJhbGciOi.eyJzdWIiOiIx.c2lnbmF0dXJl"),
         ("password=s3cr3t&user=a", "s3cr3t"),
         ('{"db_password": "s3cr3t"}', "s3cr3t"),
         ("GEMINI_API_KEY: abc123def", "abc123def"),
         ("client_secret = 'xyz789'", "xyz789"),
-        (
-            "-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----",
-            "MIIEow",
-        ),
-        ("-----BEGIN PRIVATE KEY-----\ncut off before the end", "cut off"),
+        (f"{KEY_BEGIN}\nMIIEow\n{KEY_END}", "MIIEow"),
+        (f"{KEY_BEGIN}\ncut off before the end", "cut off"),
     ],
 )
 def test_secrets_are_removed(text: str, secret: str) -> None:

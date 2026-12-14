@@ -1,0 +1,7 @@
+# Findings gitleaks may skip, one fingerprint each (commit:file:rule:line); any other
+# finding still fails the secret-scan job. Add a line only for a value known to be fake.
+#
+# Fake credentials in the redaction tests, written out literally in this one commit;
+# later commits assemble them at runtime (mcp-observability/tests/test_redaction.py).
+742b6a1514c885823321e92846fdd50cbf0322a8:mcp-observability/tests/test_redaction.py:aws-access-token:12
+742b6a1514c885823321e92846fdd50cbf0322a8:mcp-observability/tests/test_redaction.py:private-key:19
