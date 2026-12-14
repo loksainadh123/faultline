@@ -1,0 +1,57 @@
+[project]
+name = "mcp-observability"
+version = "0.1.0"
+description = "Read-only MCP tools over metrics, logs, traces, deploys, topology and runbooks for the incident agent"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.29.0",
+    "mcp>=2.3.0",
+    "pydantic>=2.14.4",
+    "pyyaml>=6.0.4",
+    "uvicorn>=0.57.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.15,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "mcp_observability"
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.7",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes, isort, bugbear, pyupgrade, simplify, naming
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "N"]
+
+[tool.ruff.lint.isort]
+# The tests import shared fixtures from conftest.py: a local module, not a package.
+known-local-folder = ["conftest"]
+
+[tool.mypy]
+strict = true
+
+[[tool.mypy.overrides]]
+# PyYAML ships no type hints (its stubs are a separate package).
+module = ["yaml.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.coverage.run]
+source = ["mcp_observability"]
+branch = true
