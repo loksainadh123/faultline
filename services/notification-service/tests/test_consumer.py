@@ -8,9 +8,11 @@ from collections.abc import AsyncIterator
 import httpx
 import psycopg
 import pytest
-from aiokafka import AIOKafkaProducer
+from aiokafka import AIOKafkaProducer, TopicPartition
+from aiokafka.errors import CommitFailedError
 from aiokafka.structs import ConsumerRecord
 from fastapi import FastAPI
+from opentelemetry.sdk.trace import TracerProvider
 from psycopg_pool import AsyncConnectionPool
 
 from notification_service import consumer
@@ -166,3 +168,58 @@ async def test_a_transient_failure_is_retried_not_skipped(
     await consumer._handle_with_retry(record, pool=None)  # type: ignore[arg-type]
 
     assert calls == [b"{}", b"{}", b"{}"]
+
+
+class _RebalancedConsumer:
+    """Yields two messages; committing the first fails as after a rebalance."""
+
+    def __init__(self, records: list[ConsumerRecord]) -> None:
+        self.records = records
+        self.committed: list[int] = []
+
+    def __aiter__(self) -> AsyncIterator[ConsumerRecord]:
+        return self._iterate()
+
+    async def _iterate(self) -> AsyncIterator[ConsumerRecord]:
+        for record in self.records:
+            yield record
+
+    async def commit(self, offsets: dict[TopicPartition, int]) -> None:
+        [offset] = offsets.values()
+        if not self.committed and offset == 1:
+            self.committed.append(-1)
+            raise CommitFailedError("group rebalanced")
+        self.committed.append(offset)
+
+
+async def test_a_commit_lost_to_a_rebalance_does_not_stop_the_consumer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    handled: list[bytes | None] = []
+
+    async def handle(value: bytes | None, pool: object) -> None:
+        handled.append(value)
+
+    monkeypatch.setattr(consumer, "handle", handle)
+    records = [
+        ConsumerRecord(
+            topic="payments.failed",
+            partition=0,
+            offset=offset,
+            timestamp=0,
+            timestamp_type=0,
+            key=None,
+            value=value,
+            checksum=None,
+            serialized_key_size=0,
+            serialized_value_size=len(value),
+            headers=(),
+        )
+        for offset, value in [(0, b"first"), (1, b"second")]
+    ]
+    fake = _RebalancedConsumer(records)
+
+    await consumer._consume(fake, pool=None, tracing=TracerProvider())  # type: ignore[arg-type]
+
+    assert handled == [b"first", b"second"]
+    assert fake.committed == [-1, 2]

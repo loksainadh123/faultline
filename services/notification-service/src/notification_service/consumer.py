@@ -9,6 +9,7 @@ import logging
 import time
 
 from aiokafka import AIOKafkaConsumer, TopicPartition
+from aiokafka.errors import CommitFailedError
 from aiokafka.structs import ConsumerRecord
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
@@ -66,7 +67,24 @@ async def _consume(
             start = time.perf_counter()
             await _handle_with_retry(record, pool)
             MESSAGE_SECONDS.labels(record.topic).observe(time.perf_counter() - start)
-        await consumer.commit({TopicPartition(record.topic, record.partition): record.offset + 1})
+        try:
+            await consumer.commit(
+                {TopicPartition(record.topic, record.partition): record.offset + 1}
+            )
+        except CommitFailedError:
+            # The group rebalanced while this message was handled: the consumer missed its
+            # session timeout (a long stall, or the host slept). The message is redelivered to
+            # whoever owns the partition now, this consumer included once it has rejoined, and
+            # handling is idempotent. Crashing here would stop consumption for good (seen after
+            # a laptop sleep during a fault-injection run).
+            log.warning(
+                "offset commit failed after a rebalance; the message will be redelivered",
+                extra={
+                    "topic": record.topic,
+                    "partition": record.partition,
+                    "offset": record.offset,
+                },
+            )
 
 
 async def _handle_with_retry(record: ConsumerRecord, pool: AsyncConnectionPool) -> None:
