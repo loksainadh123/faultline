@@ -1,0 +1,17 @@
+id: pool-exhaustion-inventory
+description: >-
+  inventory-service starts a 10 s audit query for every reservation without
+  waiting for it. Each one holds one of the 5 pooled connections, so the pool
+  runs dry and reservations queue for a connection.
+inject:
+  - action: set_flags
+    service: inventory-service
+    flags: {stock_audit_s: 10}
+revert:
+  - action: unset_flags
+    service: inventory-service
+    flags: [stock_audit_s]
+ground_truth:
+  root_cause_service: inventory-service
+  category: resource_exhaustion
+  expected_signals: [db_pool_saturation, p99_latency]

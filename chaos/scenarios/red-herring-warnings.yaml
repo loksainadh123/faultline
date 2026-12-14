@@ -1,0 +1,26 @@
+id: red-herring-warnings
+description: >-
+  The real cause is order-service's Postgres connection answering slowly (as in
+  db-latency-orders). At the same time inventory-service starts logging a flood
+  of harmless stock warnings: loud, but unrelated. Orders still flow, only
+  slower, so inventory keeps handling reservations and the warnings keep coming.
+inject:
+  - action: set_flags
+    service: inventory-service
+    flags: {verbose_stock_warnings: true}
+  - action: add_toxic
+    proxy: orders-db
+    name: slow-replies
+    type: latency
+    attributes: {latency: 250, jitter: 50}
+revert:
+  - action: unset_flags
+    service: inventory-service
+    flags: [verbose_stock_warnings]
+  - action: remove_toxic
+    proxy: orders-db
+    name: slow-replies
+ground_truth:
+  root_cause_service: order-service-db
+  category: dependency_latency
+  expected_signals: [p99_latency, db_pool_saturation]

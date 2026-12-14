@@ -1,0 +1,18 @@
+id: bad-deploy-npe
+description: >-
+  A payment-service deploy turns on the new receipt format, whose code throws a
+  NullPointerException for every order before it is charged. Kafka redelivers
+  each event with backoff, so payments stop and the backlog grows.
+inject:
+  - action: deploy
+    service: payment-service
+    version: 2.5.0
+    flags: {new_receipt_format: true}
+revert:
+  - action: rollback
+    service: payment-service
+    flags: [new_receipt_format]
+ground_truth:
+  root_cause_service: payment-service
+  category: bad_deploy
+  expected_signals: [error_rate, consumer_lag]

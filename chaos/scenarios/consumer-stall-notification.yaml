@@ -1,0 +1,17 @@
+id: consumer-stall-notification
+description: >-
+  notification-service holds each message for a digest that is never sent. The
+  process stays up and healthy, but its consumer stops making progress and the
+  backlog on payments.succeeded and payments.failed grows.
+inject:
+  - action: set_flags
+    service: notification-service
+    flags: {digest_batching: true}
+revert:
+  - action: unset_flags
+    service: notification-service
+    flags: [digest_batching]
+ground_truth:
+  root_cause_service: notification-service
+  category: consumer_stall
+  expected_signals: [consumer_lag]

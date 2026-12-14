@@ -1,0 +1,17 @@
+id: red-herring-deploy
+description: >-
+  The real cause is the payment provider failing half its charges (as in
+  provider-errors). Just before, notification-service is deployed with no
+  change at all: a recent deploy that has nothing to do with the incident.
+inject:
+  - action: deploy
+    service: notification-service
+    version: 1.9.3
+  - action: set_provider
+    settings: {error_rate: 0.5}
+revert:
+  - action: restore_provider
+ground_truth:
+  root_cause_service: payment-provider-sim
+  category: external_provider_degraded
+  expected_signals: [error_rate]

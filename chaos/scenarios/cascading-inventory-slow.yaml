@@ -1,0 +1,17 @@
+id: cascading-inventory-slow
+description: >-
+  inventory-service answers reservations after 2.5 s, longer than
+  payment-service's 2 s timeout. payment-service times out on every order and
+  Kafka redelivers, so the slowness of one service stops payments in another.
+inject:
+  - action: set_flags
+    service: inventory-service
+    flags: {slow_reservations_ms: 2500}
+revert:
+  - action: unset_flags
+    service: inventory-service
+    flags: [slow_reservations_ms]
+ground_truth:
+  root_cause_service: inventory-service
+  category: cascading_failure
+  expected_signals: [p99_latency, error_rate, consumer_lag]

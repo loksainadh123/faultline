@@ -1,0 +1,16 @@
+id: cpu-hog-inventory
+description: >-
+  inventory-service spends 300 ms of CPU-bound work on every reservation, on its
+  single event loop. CPU use rises and every request waits behind the others.
+inject:
+  - action: set_flags
+    service: inventory-service
+    flags: {price_recalc_ms: 300}
+revert:
+  - action: unset_flags
+    service: inventory-service
+    flags: [price_recalc_ms]
+ground_truth:
+  root_cause_service: inventory-service
+  category: resource_exhaustion
+  expected_signals: [cpu_saturation, p99_latency]

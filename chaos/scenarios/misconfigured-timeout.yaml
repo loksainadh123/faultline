@@ -1,0 +1,18 @@
+id: misconfigured-timeout
+description: >-
+  A payment-service deploy sets its inventory read timeout to 5 ms. inventory
+  answers as fast as ever, but every reservation call times out, so no order
+  gets paid and Kafka keeps redelivering.
+inject:
+  - action: deploy
+    service: payment-service
+    version: 2.6.0
+    flags: {inventory_timeout_ms: 5}
+revert:
+  - action: rollback
+    service: payment-service
+    flags: [inventory_timeout_ms]
+ground_truth:
+  root_cause_service: payment-service
+  category: config_error
+  expected_signals: [error_rate, consumer_lag]

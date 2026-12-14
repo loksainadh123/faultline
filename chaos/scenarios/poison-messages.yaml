@@ -1,0 +1,17 @@
+id: poison-messages
+description: >-
+  order-service starts announcing its OrderCreated events as schema version 2,
+  which payment-service doesn't support. Every new order is rejected as
+  malformed and dead-lettered to payments.dlq.
+inject:
+  - action: set_flags
+    service: order-service
+    flags: {order_events_v2: true}
+revert:
+  - action: unset_flags
+    service: order-service
+    flags: [order_events_v2]
+ground_truth:
+  root_cause_service: order-service
+  category: poison_message
+  expected_signals: [dlq_growth, error_rate]

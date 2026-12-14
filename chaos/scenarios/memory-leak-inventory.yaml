@@ -1,0 +1,22 @@
+id: memory-leak-inventory
+description: >-
+  inventory-service keeps 1 MiB per reservation in a cache that is never
+  evicted. Memory climbs past 90% of the 128 MiB limit, then into swap (Docker
+  allows as much swap as the limit), and the container is OOM-killed;
+  payment-service then can't reserve stock.
+inject:
+  - action: set_flags
+    service: inventory-service
+    flags: {reservation_cache_kb: 1024}
+  - action: needs_restart
+    service: inventory-service
+revert:
+  - action: unset_flags
+    service: inventory-service
+    flags: [reservation_cache_kb]
+  - action: restart
+    service: inventory-service
+ground_truth:
+  root_cause_service: inventory-service
+  category: resource_exhaustion
+  expected_signals: [memory_pressure, service_down]
