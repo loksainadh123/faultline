@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
 # Smoke test for the MCP tool server; run `make up-agent` first.
-# Sends one order so every counter exists, then calls every tool over HTTP
+# Sends one traced order so every counter exists, then calls every tool over HTTP
 # (scripts/check_mcp_tools.py), checks that tool calls are logged with their
-# tool_call_id, that foreign Host headers are refused and that the container is
-# capped. Compatible with macOS's bash 3.2.
+# tool_call_id, that foreign Host headers are refused, that the container is capped
+# and that its database role can only read the deploy log.
+# Compatible with macOS's bash 3.2.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+set -a
+# shellcheck source=/dev/null
+source .env
+set +a
 
 # shellcheck source=scripts/lib.sh
 source scripts/lib.sh
@@ -33,15 +39,27 @@ expect_eq "a foreign Host header is refused (DNS rebinding protection)" "421" \
     -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
     -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')"
 
+echo "Database role"
+reader() { psql_as mcp_reader "$MCP_DB_PASSWORD" "$1" "$2"; }
+expect_ok "mcp_reader can read the deploy log" reader faultline "SELECT count(*) FROM deploys"
+expect_eq "mcp_reader transactions are read-only by default" "on" \
+  "$(reader faultline "SHOW default_transaction_read_only")"
+expect_fail "mcp_reader cannot write, even in a read-write transaction" reader faultline \
+  "BEGIN READ WRITE; DELETE FROM deploys; ROLLBACK"
+expect_fail "mcp_reader cannot connect to a service database" reader orders "SELECT 1"
+
 echo "Tools"
-# One order, so request, consumer and pool counters all exist for the 5-minute window.
+# One order with a known trace id, so request, consumer and pool counters exist for
+# the 5-minute window and get_trace has a trace to fetch.
+trace_id=$(python3 -c "import uuid; print(uuid.uuid4().hex)")
 curl -fsS -o /dev/null -X POST http://127.0.0.1:8081/orders \
   -H 'Content-Type: application/json' \
+  -H "traceparent: 00-${trace_id}-00f067aa0ba902b7-01" \
   -d '{"customer_id":"smoke-mcp","items":[{"sku":"SKU-0001","quantity":1}]}'
 # Wait for two scrapes of the counters that order creates.
 sleep 35
 status=0
-python3 scripts/check_mcp_tools.py "$MCP/mcp" || status=$?
+python3 scripts/check_mcp_tools.py "$MCP/mcp" "$trace_id" || status=$?
 report "every tool and template answers with data" "$status"
 
 echo "Logging"
