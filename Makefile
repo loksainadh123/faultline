@@ -9,6 +9,9 @@ CORE := $(COMPOSE) --profile core
 OBS := $(COMPOSE) --profile core --profile obs
 # "*" enables every profile, so down/logs also reach services from later phases.
 ALL := $(COMPOSE) --profile '*'
+# Feature flag files (docker-compose.yml, x-flags-volume). Created here, by the user:
+# a bind-mount source Docker has to create itself is owned by root on Linux.
+FLAGS_DIR := .chaos/flags
 SHELL_SCRIPTS := $(wildcard scripts/*.sh infra/*/*.sh infra/*/*/*.sh)
 JAVA_SERVICES := order-service payment-service
 PYTHON_SERVICES := payment-provider-sim inventory-service notification-service
@@ -25,12 +28,15 @@ help: ## List targets
 env-check:
 	@test -f .env || { echo "No .env file. Run: cp .env.example .env (then edit it)"; exit 1; }
 
+$(FLAGS_DIR):
+	mkdir -p $@
+
 # redpanda-init is a one-shot job. `up --wait` treats any container that exits
 # as a failure (even with code 0), so run the job on its own first; `run` also
 # starts Redpanda and waits for it. Then (re)build and start the long-running
 # services; unchanged images rebuild from cache in seconds. load-generator is
 # also one-shot and only runs on `make load`.
-up-core: env-check ## Create topics, build and start the core stack, wait until healthy
+up-core: env-check | $(FLAGS_DIR) ## Create topics, build and start the core stack, wait until healthy
 	$(CORE) run --rm redpanda-init
 	$(CORE) up -d --wait --build --scale redpanda-init=0 --scale load-generator=0
 
@@ -38,7 +44,7 @@ up-core: env-check ## Create topics, build and start the core stack, wait until 
 # `make up-core` recreates them with export off (obs containers keep running
 # until `make down`).
 OBS_SERVICES := otel-collector prometheus alertmanager loki tempo grafana
-up-obs: env-check ## Core stack plus collector, Prometheus, Alertmanager, Loki, Tempo and Grafana (http://localhost:3000)
+up-obs: env-check | $(FLAGS_DIR) ## Core stack plus collector, Prometheus, Alertmanager, Loki, Tempo and Grafana (http://localhost:3000)
 	$(CORE) run --rm redpanda-init
 	TRACES_EXPORT_ENABLED=true $(OBS) up -d --wait --build --scale redpanda-init=0 --scale load-generator=0
 	@# Their configs (infra/) are bind-mounted and read only at startup, and Compose

@@ -6,6 +6,9 @@
 # Personal planning documents kept next to the repo, not in it
 /*.pdf
 
+# Runtime state of the fault injector: feature flag files, the active scenario
+.chaos/
+
 # OS / editors
 .DS_Store
 .idea/

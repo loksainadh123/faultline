@@ -17,6 +17,11 @@ x-tracing-env: &tracing-env
 # makes Docker tag each line with the Compose service name, which the collector
 # requires (infra/otel-collector/config.yaml). Setting log options replaces the
 # daemon's, so rotation is set here too: at most 5 x 20 MB per container.
+# Each app service reads its feature flags from <dir>/<service>.json (written by the
+# fault injector and scripts/deploy.sh). The directory, not the file, is mounted: the
+# injector replaces files by renaming, which a single-file mount wouldn't follow.
+x-flags-volume: &flags-volume ./.chaos/flags:/etc/faultline/flags:ro
+
 x-logging: &logging
   driver: json-file
   options:
@@ -170,6 +175,8 @@ services:
       # Small heap, single-threaded GC and C1-only JIT: slower peak performance, much less
       # memory and faster startup. Right for a laptop, not for production.
       JAVA_TOOL_OPTIONS: -Xmx256m -XX:+UseSerialGC -XX:TieredStopAtLevel=1
+    volumes:
+      - *flags-volume
     ports:
       - "127.0.0.1:8081:8081"
     healthcheck:
@@ -208,6 +215,8 @@ services:
       CLIENTS_PROVIDER_BASE_URL: http://payment-provider-sim:8085
       CLIENTS_INVENTORY_BASE_URL: http://inventory-service:8083
       JAVA_TOOL_OPTIONS: -Xmx256m -XX:+UseSerialGC -XX:TieredStopAtLevel=1
+    volumes:
+      - *flags-volume
     ports:
       - "127.0.0.1:8082:8082"
     healthcheck:
@@ -257,6 +266,8 @@ services:
       DB_USER: inventory_svc
       DB_PASSWORD: ${INVENTORY_DB_PASSWORD:?set it in .env}
       KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+    volumes:
+      - *flags-volume
     ports:
       - "127.0.0.1:8083:8083"
     healthcheck:
@@ -285,6 +296,8 @@ services:
       DB_USER: notifications_svc
       DB_PASSWORD: ${NOTIFICATIONS_DB_PASSWORD:?set it in .env}
       KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+    volumes:
+      - *flags-volume
     ports:
       - "127.0.0.1:8084:8084"
     healthcheck:
