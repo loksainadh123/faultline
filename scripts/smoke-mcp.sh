@@ -38,6 +38,16 @@ expect_eq "a foreign Host header is refused (DNS rebinding protection)" "421" \
   "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$MCP/mcp" -H 'Host: evil.example' \
     -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
     -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')"
+# Three idle connections plus this request reach the limit of 4 open connections.
+expect_eq "a fourth concurrent connection is refused (concurrency cap)" "503" "$(python3 -c "
+import socket, urllib.error, urllib.request
+idle = [socket.create_connection(('127.0.0.1', 8087)) for _ in range(3)]
+try:
+    print(urllib.request.urlopen('$MCP/health', timeout=5).status)
+except urllib.error.HTTPError as e:
+    print(e.code)
+")"
+expect_eq "once they close, requests are served again" '{"status":"UP"}' "$(curl -fsS "$MCP/health")"
 
 echo "Database role"
 reader() { psql_as mcp_reader "$MCP_DB_PASSWORD" "$1" "$2"; }

@@ -23,4 +23,7 @@ EXPOSE 8087
 # topology.yaml is bind-mounted (see docker-compose.yml), not baked in, so the graph
 # can be edited without a rebuild.
 # Exec form: uvicorn is PID 1 and receives SIGTERM directly for a graceful shutdown.
-CMD ["uvicorn", "--factory", "mcp_observability.server:create_app", "--host", "0.0.0.0", "--port", "8087", "--no-access-log"]
+# --limit-concurrency 4: uvicorn answers 503 once 4 connections are open (idle
+# keep-alive ones included), so at most 3 calls run at once. Eight concurrent large
+# calls took the container to its 96 MiB limit; a client retries a 503 instead.
+CMD ["uvicorn", "--factory", "mcp_observability.server:create_app", "--host", "0.0.0.0", "--port", "8087", "--no-access-log", "--limit-concurrency", "4"]
