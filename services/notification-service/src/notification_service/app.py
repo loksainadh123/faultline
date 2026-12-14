@@ -33,7 +33,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         flags_watch = asyncio.create_task(flags.watch(), name="feature-flags")
         kafka = consumer.create_consumer(settings)
         await kafka.start()
-        task = asyncio.create_task(consumer.run(kafka, pool, tracing), name="payment-events")
+        task = asyncio.create_task(consumer.run(kafka, pool, tracing, flags), name="payment-events")
         app.state.consumer_task = task
         try:
             yield

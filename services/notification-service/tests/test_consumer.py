@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import uuid
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 import httpx
 import psycopg
@@ -18,6 +19,7 @@ from psycopg_pool import AsyncConnectionPool
 from notification_service import consumer
 from notification_service.app import create_app
 from notification_service.config import Settings
+from notification_service.flags import FeatureFlags
 
 from .conftest import eventually, notifications_for, payment_event
 
@@ -170,11 +172,13 @@ async def test_a_transient_failure_is_retried_not_skipped(
     assert calls == [b"{}", b"{}", b"{}"]
 
 
-class _RebalancedConsumer:
-    """Yields two messages; committing the first fails as after a rebalance."""
+class _FakeConsumer:
+    """Yields the given messages; with lose_first_commit, committing the first one fails as it
+    does after a rebalance."""
 
-    def __init__(self, records: list[ConsumerRecord]) -> None:
+    def __init__(self, records: list[ConsumerRecord], *, lose_first_commit: bool) -> None:
         self.records = records
+        self.lose_first_commit = lose_first_commit
         self.committed: list[int] = []
 
     def __aiter__(self) -> AsyncIterator[ConsumerRecord]:
@@ -186,14 +190,14 @@ class _RebalancedConsumer:
 
     async def commit(self, offsets: dict[TopicPartition, int]) -> None:
         [offset] = offsets.values()
-        if not self.committed and offset == 1:
+        if self.lose_first_commit and not self.committed:
             self.committed.append(-1)
             raise CommitFailedError("group rebalanced")
         self.committed.append(offset)
 
 
 async def test_a_commit_lost_to_a_rebalance_does_not_stop_the_consumer(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     handled: list[bytes | None] = []
 
@@ -217,9 +221,50 @@ async def test_a_commit_lost_to_a_rebalance_does_not_stop_the_consumer(
         )
         for offset, value in [(0, b"first"), (1, b"second")]
     ]
-    fake = _RebalancedConsumer(records)
+    fake = _FakeConsumer(records, lose_first_commit=True)
 
-    await consumer._consume(fake, pool=None, tracing=TracerProvider())  # type: ignore[arg-type]
+    no_flags = FeatureFlags(tmp_path / "absent.json")
+    await consumer._consume(fake, pool=None, tracing=TracerProvider(), flags=no_flags)  # type: ignore[arg-type]
 
     assert handled == [b"first", b"second"]
     assert fake.committed == [-1, 2]
+
+
+async def test_digest_batching_stalls_the_consumer_until_it_is_turned_off(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    handled: list[bytes | None] = []
+
+    async def handle(value: bytes | None, pool: object) -> None:
+        handled.append(value)
+
+    monkeypatch.setattr(consumer, "handle", handle)
+    path = tmp_path / "flags.json"
+    path.write_text('{"digest_batching": true}')
+    flags = FeatureFlags(path)
+    record = ConsumerRecord(
+        topic="payments.failed",
+        partition=0,
+        offset=0,
+        timestamp=0,
+        timestamp_type=0,
+        key=None,
+        value=b"held",
+        checksum=None,
+        serialized_key_size=0,
+        serialized_value_size=4,
+        headers=(),
+    )
+    fake = _FakeConsumer([record], lose_first_commit=False)
+
+    task = asyncio.create_task(
+        consumer._consume(fake, pool=None, tracing=TracerProvider(), flags=flags)  # type: ignore[arg-type]
+    )
+    await asyncio.sleep(1.5)
+    assert handled == []  # stalled, not crashed
+    assert not task.done()
+
+    path.unlink()
+    flags.reload()
+    await asyncio.wait_for(task, timeout=3)
+    assert handled == [b"held"]
