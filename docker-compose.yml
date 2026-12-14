@@ -429,6 +429,10 @@ services:
     profiles: [obs]
     mem_limit: 256m
     memswap_limit: 256m
+    # Tempo is one Go process: a soft limit makes its garbage collector work harder as it
+    # nears 200 MiB, instead of the kernel killing it at 256 (it was, with swap off).
+    environment:
+      GOMEMLIMIT: 200MiB
     command: ["-config.file=/etc/tempo/config.yaml"]
     volumes:
       - ./infra/tempo/config.yaml:/etc/tempo/config.yaml:ro
