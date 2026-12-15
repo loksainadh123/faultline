@@ -210,20 +210,92 @@ closed, macOS swapped out nothing in most minutes of the rerun. The
 container limits can't protect against the host swapping the whole VM, so
 live chaos runs and evals need the other apps closed.
 
+## Phase 4: `core` + `obs` + `agent` under load (measured)
+
+Measured 2026-12-14 on the same laptop and OrbStack VM (5228404736 bytes,
+8 CPUs), with the same method as Phase 3:
+- `make down`, then `make up-agent` from scratch;
+- a one-minute warm-up at 10 orders/s;
+- k6 at 2 orders/s for 3 minutes (360 requests, 0 failed, p95 26.2 ms);
+- every dashboard query every 30 s (6 rounds);
+- every MCP tool once a minute (3 rounds of `scripts/check_mcp_tools.py`,
+  each with ten runbook searches through Gemini);
+- `docker stats` for every container 8 times, 20 s apart.
+
+After the run, each container's cgroup was read for swap, OOM kills,
+anonymous memory and its peak since it started.
+
+| Container | `mem_limit` | Measured under load | Anonymous memory after the run | cgroup peak since start | Notes |
+|---|---|---|---|---|---|
+| payment-service | 448 MiB | 363–367 MiB | 362 MiB | 426 MiB | |
+| order-service | 384 MiB | 279–280 MiB | 279 MiB | 339 MiB | |
+| grafana | 320 MiB | 270–276 MiB | 260 MiB | 320 MiB | still the tightest: 60 MiB of anonymous headroom |
+| redpanda | 768 MiB | 166–170 MiB | 165 MiB | 350 MiB | |
+| tempo | 256 MiB | 104–129 MiB | 137 MiB | 239 MiB | `GOMEMLIMIT=200MiB` |
+| loki | 192 MiB | 76–114 MiB | 102 MiB | 191 MiB | |
+| otel-collector | 160 MiB | 87–92 MiB | 81 MiB | 160 MiB | |
+| postgres | 256 MiB | 75–80 MiB | 29 MiB | 192 MiB | |
+| **mcp-observability** | **96 MiB** | **55–70 MiB** | **79 MiB** | **96 MiB** | new in this phase; see below |
+| prometheus | 256 MiB | 59–66 MiB | 64 MiB | 116 MiB | |
+| inventory-service | 128 MiB | 58–59 MiB | 68 MiB | 110 MiB | |
+| notification-service | 96 MiB | 53–55 MiB | 64 MiB | 96 MiB | |
+| payment-provider-sim | 96 MiB | 33–34 MiB | 46 MiB | 62 MiB | |
+| alertmanager | 48 MiB | 13–16 MiB | 12 MiB | 42 MiB | |
+| load-generator (k6) | 64 MiB | 13–14 MiB | — | — | only during `make load` |
+| redis | 64 MiB | 5–8 MiB | 5 MiB | 23 MiB | |
+| runbook-indexer | 96 MiB | — | — | — | one-shot job; peak RSS 54 MiB (hashing), 62 MiB (Gemini), measured in 4c |
+| redpanda-init | 64 MiB | — | — | — | one-shot job |
+| **Total** | **3,568 MiB** long-running, 3,632 with k6 | **1,723–1,807 MiB** | | | sum of the 16 running containers in each sample |
+
+Every container: 0 bytes of swap, 0 OOM kills.
+
+What this says:
+
+- The whole stack, with the MCP server, uses about 1.7–1.8 GiB against
+  3.48 GiB of limits.
+- **A cgroup's peak counts page cache.** That is why several peaks equal
+  their limit (Grafana, the collector, notification-service and the MCP
+  server) with no OOM kill: the kernel reclaimed the cache. Anonymous
+  memory, which can't be reclaimed without swap, is the number that decides
+  an OOM kill.
+- **The MCP server** used 55–70 MiB under this load. Afterwards its
+  anonymous memory was 79 MiB of 96, more than the 67 MiB measured after
+  the concurrency burst in 4c. Python's allocator often keeps freed memory
+  instead of returning it to the kernel, which would explain this. A longer
+  run would be needed to rule out a slow leak, and none has been done.
+  Two earlier measurements in 4c bear on this:
+  - Before the concurrency cap, an 8-way burst of large calls took the
+    cgroup to 96 MiB, with 75 MiB anonymous and no OOM kill.
+  - With the cap, 65 calls fired at once all completed in 11 s, after 307
+    retries on 503. The docker stats peak was 82.2 MiB.
+- **The budget with k6.** The `agent` profile adds 96 MiB, so `core` + `obs`
+  + `agent` comes to 3,568 MiB of long-running limits. That is inside
+  3.5 GiB (3,584 MiB). With k6 running it is 3,632 MiB, 48 MiB over. These
+  are sums of limits, not measurements: k6 used 13–14 MiB. No limit was
+  changed. A fix is proposed at the end of this phase, to be agreed before
+  anything changes.
+- **The Mac.** macOS swapped in about 125 MiB a minute during the run and
+  swapped out nothing (`vm_stat`). The JVMs' p95 stayed at 26 ms, so the
+  host's swap didn't stall the VM, unlike the first full chaos run in
+  Phase 3.
+
 ## Planned budget for later phases (not measured yet)
 
 These are planning limits, replaced by measurements as each phase lands.
-Phases 1–3 have landed; their rows point to the measured tables.
+Phases 1–4 have landed; their rows point to the measured tables.
 
 | Profile | Containers | Planned limits |
 |---|---|---|
 | core (Phase 1) | measured above | 2,464 MiB (2.4 GiB); 2,368 MiB since Phase 3 shrank Redis and k6 |
 | obs (Phase 2) | measured above | 1,232 MiB (1.2 GiB) |
 | chaos (Phase 3) | measured above | 32 MiB (Toxiproxy; the injector runs on the host), and k6 during runs |
-| agent (Phases 4–7) | MCP server, agent, console | ~0.5 GiB |
+| agent (Phase 4) | measured above | 96 MiB (MCP server), and the 96 MiB indexer job while it runs |
+| agent (Phases 5–7) | the agent, console | not planned yet; Phase 5 proposes it |
 
 With `chaos` on top of `core` + `obs`, the long-running containers come to
 3,504 MiB (3.42 GiB) of limits, and 3,568 MiB while k6 runs, just inside the
-per-task budget. The agent profile will not fit on top; Phase 4 plans which
-profiles run together. If a measurement breaks the budget, the fix is proposed and agreed
+per-task budget. With `agent` instead of `chaos`, the long-running limits are
+3,568 MiB, and 3,632 MiB while k6 runs (see Phase 4). All four profiles
+together, with k6, would be 3,664 MiB; Phases 5 and 6 decide which profiles
+run together for live evals. If a measurement breaks the budget, the fix is proposed and agreed
 before anything changes.

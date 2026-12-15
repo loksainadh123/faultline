@@ -292,3 +292,115 @@ pass on `ubuntu-latest`.
 
 _To fill in: which files I read line by line, what I questioned or changed,
 anything I didn't understand at first and how I resolved it._
+
+## Phase 4: MCP tool server (2026-12-14)
+
+### AI's account
+
+**What the AI did:** proposed Phase 4 in four slices and stopped for my
+review after each:
+- 4a: the tool framework, topology, metric templates, Kafka lag and the HTTP
+  server;
+- 4b: logs, traces and deploys, and the read-only database role;
+- 4c: runbooks, embeddings and search;
+- 4d: measurements and docs.
+
+It wrote the `mcp-observability/` package and its 225 tests, the ten
+runbooks, the database role scripts, the indexer job and the live smoke
+test. It also wrote the Make targets, the CI steps, ADRs 0009 and 0010 and
+these notes. It called every tool against the live stack and measured the
+container's memory, the indexer's and the retrieval quality.
+
+**What I decided:**
+- approving the `mcp` SDK and `pytest-cov`;
+- named metric templates instead of raw PromQL (ADR 0009);
+- Gemini embeddings with a hashing fallback (ADR 0010);
+- serving MCP over HTTP from its own container;
+- generating the two database passwords into `.env` without showing them;
+- keeping the server at 96 MiB and capping concurrency, instead of raising
+  the limit;
+- fixing the consumer counters in their own commit;
+- pushing only after reviewing each slice.
+
+**Bugs found in AI-generated code during this phase:**
+
+1. **"No errors" read as "no data" (4a).** With nothing failing there was
+   no failure series, so the error-ratio templates returned nothing. The
+   unit tests' fake Prometheus didn't show it; the live run did. A missing
+   part now counts as 0.
+2. **An error result the client couldn't parse (4a).** The hand-built
+   result for an unknown argument lacked a field the protocol requires, and
+   the client crashed. Results are now built from the SDK's types.
+3. **A redaction test that passed for the wrong reason (4a).** A mutation
+   check (break each of five safeguards, see whether a test fails) found
+   that the card test's sample timestamps were themselves valid card
+   numbers. Fixed; all five mutations are now caught.
+4. **A test helper that called itself (4a).** A regex edit rewrote the
+   helper's body into a call to itself; the test run caught it.
+5. **Credential-shaped test data failed CI (4a).** Gitleaks flagged a fake
+   AWS key and private-key headers in the redaction tests (run
+   49395299972). The values are now built at runtime. The AI advised
+   against rewriting history, since they were never real.
+6. **The smoke test started too few Compose profiles (4b).** The MCP
+   server depends on services in `obs`, and later in `core`. The live run
+   failed until the helper used all three.
+7. **A missing password would have exited 0 (4b).** psql's `\quit` exits
+   with success, so the role script would have "succeeded" without a
+   password. It raises an error now.
+8. **A level filter that silently hid infrastructure logs (4b).** A live
+   probe showed Loki gives most postgres, redis and redpanda lines an
+   unknown level. The code was right, but the agent wasn't told; the tool
+   description now says so.
+9. **An invalid check reported nothing true (4b).** In zsh, `$C stop`
+   didn't split into words, so a check that was meant to stop the provider
+   never ran (exit 127), and its query used the wrong label. The result
+   was discarded and the check redone as a bash script.
+10. **The indexer loaded the MCP SDK for nothing (4c).** It measured 81 of
+    its 96 MiB, 32 of them for the SDK, pulled in by one exception class.
+    That class moved to its own module, and the indexer is now at
+    54–62 MiB, with a test that it doesn't import the SDK.
+11. **A test helper mixed two kinds of waiting (4c).** The rate limiter and
+    the retry loop shared one sleep recorder, so a test's retry delays
+    included the limiter's waits.
+12. **The commit script broke what it committed (4c).** Splitting 4c into
+    commits by script dropped a file's exec bit. It also printed OK whether
+    or not the tests passed. Testing each commit in its own worktree then
+    found an unsorted import, a missing newline and an import from the
+    wrong module. The script also read a moving `HEAD`. All of it was
+    fixed before the push.
+13. **The first failure after a restart was invisible (4c, Phase 1 code).**
+    Found when `consumer_error_ratio` had no data after a redeploy:
+    prometheus_client creates a labelled series at its first use, so the
+    first error starts at 1 and has no rate. The consumer counters now start
+    at 0. HTTP status series have the same gap and can't be pre-created; it
+    is documented.
+14. **A burst reached the memory limit (4c).** Eight concurrent large calls
+    took the server's cgroup to 96 of 96 MiB without an OOM kill. The
+    server now serves at most three calls at once and answers 503 beyond
+    that.
+
+**Unsupported claims caught before they were committed:**
+- A runbook said payment-service logs circuit breaker state changes. The
+  code doesn't, so the claim was removed. The runbook now names the reasons
+  failed payments are actually logged with, checked against the code.
+- Drafts of ADR 0009, ADR 0010 and these notes contained four more:
+  - a wrong reason why the concurrency cap allows three calls;
+  - the share of search latency spent embedding;
+  - the size of two alternatives that were never tried;
+  - how PromQL could fix the first-use gap.
+
+  All four were removed or reworded before the commit.
+- The hashing fallback's ranking was not tuned to the AI's own test
+  questions. The assertion on it was removed, and the live check reports
+  the scores instead.
+
+**Verified in CI (GitHub Actions):** lint, secret scan, every service suite,
+the MCP server's tests at 100% coverage, and the full stack smoke test.
+The smoke test includes every MCP tool, the database roles, the concurrency
+cap and runbook search with the hashing embedder (no API key in CI). It all
+passes on `ubuntu-latest` (run 49428090397).
+
+### My review
+
+_To fill in: which files I read line by line, what I questioned or changed,
+anything I didn't understand at first and how I resolved it._
