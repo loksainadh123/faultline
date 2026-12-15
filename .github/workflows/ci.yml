@@ -127,6 +127,7 @@ jobs:
         with:
           version: "0.13.15"
       - run: make test-evals
+      - run: make eval-smoke
 
   secret-scan:
     runs-on: ubuntu-latest

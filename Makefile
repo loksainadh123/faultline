@@ -29,7 +29,7 @@ PYTHON_PROJECTS := $(addprefix services/,$(PYTHON_SERVICES)) chaos mcp-observabi
 # Testcontainers reuse keeps test databases/brokers running between test runs.
 MVN_ENV := MAVEN_OPTS="-Xmx512m" TESTCONTAINERS_REUSE_ENABLE=true
 
-.PHONY: help env-check up-core up-obs up-chaos up-agent up-eval index-runbooks load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification test-e2e test-obs test-rules test-alerts test-deploy test-chaos-wiring test-chaos-cli test-mcp test-mcp-live test-agent test-agent-live test-evals eval-live eval-replay eval-report chaos test-chaos deploy fmt lint
+.PHONY: help env-check up-core up-obs up-chaos up-agent up-eval index-runbooks load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification test-e2e test-obs test-rules test-alerts test-deploy test-chaos-wiring test-chaos-cli test-mcp test-mcp-live test-agent test-agent-live test-evals eval-live eval-replay eval-smoke eval-report chaos test-chaos deploy fmt lint
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -201,6 +201,15 @@ eval-live: env-check ## Inject SCENARIOS RUNS times each, investigate live, reco
 
 eval-replay: env-check ## Score VARIANTS on every recorded incident (no stack needed); RESUME=<report> continues one
 	set -a && . ./.env && set +a && cd evals && uv run --locked evals replay --variants $(VARIANTS) $(if $(RESUME),--resume $(abspath $(RESUME)))
+
+# Proves every committed fixture still loads, replays and renders after a code change;
+# the fake model's answers are scripted, so its scores mean nothing.
+eval-smoke: ## Replay every fixture with the scripted fake model and render a report (no stack, no key)
+	@tmp=$$(mktemp -d) && cd evals && \
+	{ uv run --locked evals replay --provider fake --reports "$$tmp" > "$$tmp/replay.log" 2>&1 || \
+	  { cat "$$tmp/replay.log"; exit 1; }; } && \
+	uv run --locked evals report "$$tmp"/*.json --out "$$tmp/EVALS.md" && \
+	test -s "$$tmp/EVALS.md" && tail -1 "$$tmp/replay.log" && rm -rf "$$tmp"
 
 eval-report: ## Write EVALS.md from every report in evals/reports (or REPORTS="a.json b.json")
 	cd evals && uv run --locked evals report $(abspath $(or $(REPORTS),$(wildcard evals/reports/*.json)))
