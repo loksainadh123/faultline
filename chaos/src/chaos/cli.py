@@ -16,6 +16,7 @@ import json
 import os
 import signal
 import sys
+from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 from types import FrameType
@@ -55,6 +56,28 @@ class LiveProbe:
         return self._prometheus.alerts()
 
 
+TOXIPROXY_URL = "http://127.0.0.1:8474"
+PROMETHEUS_URL = "http://127.0.0.1:9090"
+
+
+def live_runner(http: httpx.Client, log: Callable[[str], None]) -> Runner:
+    """A runner against the local stack in chaos mode. The eval harness (evals/) uses this
+    too, so its runs get the same baseline, revert and recovery checks as `chaos run`."""
+    return Runner(
+        probe=LiveProbe(http, PrometheusClient(http, PROMETHEUS_URL)),
+        injector=Injector(
+            Toxiproxy(http, TOXIPROXY_URL),
+            Provider(http, "http://127.0.0.1:8085"),
+            FlagFiles(CHAOS_DIR / "flags"),
+            Services(ROOT),
+        ),
+        load=LoadGenerator(ROOT),
+        state=StateFile(CHAOS_DIR / "state.json"),
+        clock=SystemClock(),
+        log=log,
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     # SIGTERM (docker stop, CI cancelling a job) reverts like Ctrl-C does.
@@ -65,22 +88,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"bad scenario file: {e}", file=sys.stderr)
         return 2
     with httpx.Client(timeout=3.0) as http:
-        toxiproxy = Toxiproxy(http, "http://127.0.0.1:8474")
-        prometheus = PrometheusClient(http, "http://127.0.0.1:9090")
+        toxiproxy = Toxiproxy(http, TOXIPROXY_URL)
+        prometheus = PrometheusClient(http, PROMETHEUS_URL)
         load = LoadGenerator(ROOT)
-        runner = Runner(
-            probe=LiveProbe(http, prometheus),
-            injector=Injector(
-                toxiproxy,
-                Provider(http, "http://127.0.0.1:8085"),
-                FlagFiles(CHAOS_DIR / "flags"),
-                Services(ROOT),
-            ),
-            load=load,
-            state=StateFile(CHAOS_DIR / "state.json"),
-            clock=SystemClock(),
-            log=lambda line: print(line, flush=True),
-        )
+        runner = live_runner(http, lambda line: print(line, flush=True))
         try:
             match args.command:
                 case "list":

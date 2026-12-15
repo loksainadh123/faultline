@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from chaos.runner import ChaosError, Runner, Timeouts
+from chaos.runner import ChaosError, Runner, RunRecord, Timeouts
 from chaos.scenario import InjectAction, RevertAction, Scenario
 from chaos.signals import Signal
 from chaos.state import ActiveScenario, StateFile
@@ -195,6 +195,35 @@ def test_ctrl_c_while_waiting_for_signals_reverts_and_stops_the_load(setup: Setu
     with pytest.raises(KeyboardInterrupt):
         runner.run(SCENARIO, rate=2)
     assert events == ["load start 2", "inject disable_proxy", "revert enable_proxy", "load stop"]
+    assert state.load() is None
+
+
+def test_hold_runs_while_the_fault_is_in_after_its_signals(setup: Setup) -> None:
+    runner, world, _, events = setup
+
+    def hold(record: RunRecord) -> None:
+        assert "consumer_lag" in record.signals
+        events.append("hold")
+
+    assert runner.run(SCENARIO, rate=2, hold=hold).passed
+    assert events == [
+        "load start 2",
+        "inject disable_proxy",
+        "hold",
+        "revert enable_proxy",
+        "load stop",
+    ]
+
+
+def test_a_failing_hold_still_reverts(setup: Setup) -> None:
+    runner, _, state, events = setup
+
+    def hold(record: RunRecord) -> None:
+        raise RuntimeError("the model provider is down")
+
+    with pytest.raises(RuntimeError, match="provider"):
+        runner.run(SCENARIO, rate=2, hold=hold)
+    assert events[-2:] == ["revert enable_proxy", "load stop"]
     assert state.load() is None
 
 

@@ -144,7 +144,12 @@ class Runner:
 
     # --- a full run (chaos run) ---
 
-    def run(self, scenario: Scenario, rate: int) -> RunRecord:
+    def run(
+        self, scenario: Scenario, rate: int, hold: Callable[[RunRecord], None] | None = None
+    ) -> RunRecord:
+        """Baseline, inject, wait for the signals, revert, recover. `hold` runs while the
+        fault is still in, after its signals showed (the eval harness investigates there);
+        the revert happens whatever it does."""
         if (active := self._state.load()) is not None:
             raise ChaosError(f"{active.scenario_id} is still active: run `chaos revert` first")
         if down := self._probe.not_ready():
@@ -168,6 +173,8 @@ class Runner:
             try:
                 self.inject(scenario)
                 self._watch_signals(expected, record)
+                if hold is not None:
+                    hold(record)
             finally:
                 errors = self.revert()
                 record.reverted_at = self._clock.now().isoformat()
