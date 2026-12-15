@@ -140,7 +140,8 @@ def test_injects_only_after_every_signal_was_absent_for_a_whole_window(setup: Se
 def test_noise_that_never_settles_means_no_injection(setup: Setup) -> None:
     runner, world, state, events = setup
     world.noise_until = 10_000
-    with pytest.raises(ChaosError, match="p99_latency already present"):
+    expected = "^no healthy baseline with traffic within 300 s: p99_latency already present"
+    with pytest.raises(ChaosError, match=expected):
         runner.run(SCENARIO, rate=2)
     assert events == ["load start 2", "load stop"]
 

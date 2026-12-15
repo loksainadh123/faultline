@@ -164,7 +164,7 @@ class Runner:
         self._load.start(rate)
         try:
             self._wait_until(
-                "a healthy baseline with traffic",
+                "healthy baseline with traffic",
                 self._baseline_problems,
                 self._timeouts.baseline_s,
                 hold_s=self._timeouts.baseline_hold_s,
