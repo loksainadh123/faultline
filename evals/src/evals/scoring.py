@@ -69,6 +69,8 @@ class Result(BaseModel):
     replay_exact: int | None = None
     replay_closest: int | None = None
     replay_missed: int | None = None
+    # Each missed call as "<tool> <arguments as JSON>", to see what a recording lacks.
+    replay_missed_calls: list[str] = []
     # Live runs only: seconds from injection, and from the first alert, to the diagnosis.
     from_injection_s: float | None = None
     from_alert_s: float | None = None
@@ -162,6 +164,7 @@ def score(
         replay_exact=replay.exact if replay else None,
         replay_closest=replay.closest if replay else None,
         replay_missed=len(replay.missed) if replay else None,
+        replay_missed_calls=list(replay.missed) if replay else [],
     )
 
 

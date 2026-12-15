@@ -89,6 +89,7 @@ def test_a_right_diagnosis() -> None:
     assert (result.evidence_items, result.evidence_unverified) == (2, 1)
     assert result.estimated_cost_usd == pytest.approx((1_000 * 1.0 + 100 * 10.0) / 1e6)
     assert (result.replay_exact, result.replay_closest, result.replay_missed) == (3, 1, 1)
+    assert result.replay_missed_calls == ["x"]
     assert result.fell_for_herring is None
 
 
