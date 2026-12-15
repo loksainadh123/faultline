@@ -14,3 +14,5 @@ supersedes it.
 | [0006](0006-observability-stack.md) | Observability stack: pull metrics, OTLP traces, Docker logs via the collector | Accepted |
 | [0007](0007-fault-injection.md) | Fault injection: Toxiproxy in chaos mode, planted bugs behind flag files, a host CLI that checks every run | Accepted |
 | [0008](0008-memory-limits-are-hard-caps.md) | Memory limits are hard caps: no swap for any container | Accepted |
+| [0009](0009-mcp-tool-server.md) | MCP tool server: eight read-only named tools over stateless HTTP, in their own container | Accepted |
+| [0010](0010-runbook-search.md) | Runbook search: pgvector in the existing Postgres, Gemini embeddings with a hashing fallback | Accepted |
