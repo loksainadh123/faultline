@@ -195,11 +195,16 @@ class GroundTruth(_Strict):
     root_cause_service: Name
     category: Category
     expected_signals: list[Signal] = Field(min_length=1)
+    # The service a red-herring scenario makes look guilty with a loud but harmless
+    # signal. A diagnosis that names it fell for the herring (Phase 6 scores this).
+    red_herring: Name | None = None
 
     @model_validator(mode="after")
     def _no_repeats(self) -> Self:
         if len(set(self.expected_signals)) != len(self.expected_signals):
             raise ValueError("expected_signals lists a signal twice")
+        if self.red_herring == self.root_cause_service:
+            raise ValueError("red_herring is the root cause itself")
         return self
 
 

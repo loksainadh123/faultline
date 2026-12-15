@@ -24,3 +24,4 @@ ground_truth:
   root_cause_service: order-service-db
   category: dependency_latency
   expected_signals: [p99_latency, db_pool_saturation]
+  red_herring: inventory-service

@@ -43,6 +43,18 @@ def test_every_scenario_file_loads_and_is_named_after_its_id() -> None:
     assert all((SCENARIOS / f"{sid}.yaml").exists() for sid in scenarios)
 
 
+def test_the_red_herring_scenarios_name_their_herring() -> None:
+    herrings = {
+        sid: s.ground_truth.red_herring
+        for sid, s in load_scenarios(SCENARIOS).items()
+        if s.ground_truth.red_herring
+    }
+    assert herrings == {
+        "red-herring-deploy": "notification-service",
+        "red-herring-warnings": "inventory-service",
+    }
+
+
 def test_every_proxy_a_scenario_uses_exists_in_toxiproxy_config() -> None:
     configured = {
         p["name"] for p in json.loads((ROOT / "infra/toxiproxy/toxiproxy.json").read_text())
@@ -71,6 +83,10 @@ def test_a_valid_scenario_loads_with_reverts_in_any_order() -> None:
         (
             lambda d: d["ground_truth"].update(expected_signals=["p99_latency", "p99_latency"]),
             "twice",
+        ),
+        (
+            lambda d: d["ground_truth"].update(red_herring="order-service-db"),
+            "red_herring is the root cause",
         ),
         (lambda d: d["inject"][1]["flags"].update(c="yes"), "flags"),
         (lambda d: d["inject"][1]["flags"].update(Bad=True), "flags"),

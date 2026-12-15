@@ -15,3 +15,4 @@ ground_truth:
   root_cause_service: payment-provider-sim
   category: external_provider_degraded
   expected_signals: [error_rate]
+  red_herring: notification-service
