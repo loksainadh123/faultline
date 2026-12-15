@@ -1,0 +1,15 @@
+# List prices, in US dollars per million tokens, used only to *estimate* what an
+# incident would cost on a paid tier. The Gemini free tier costs nothing.
+# Only models whose price was looked up are listed; any other model's cost is
+# reported as "n/a", never guessed. Re-check before quoting a cost anywhere.
+gemini/gemini-3.5-flash-lite:
+  input: 0.30
+  # Gemini bills thinking tokens as output; the agent counts them as output too.
+  output: 2.50
+  source: https://ai.google.dev/gemini-api/docs/pricing (standard tier, text input)
+  checked: 2026-12-15
+anthropic/claude-opus-5-5:
+  input: 4.00
+  output: 20.00
+  source: Anthropic API pricing (first-party, standard)
+  checked: 2026-12-15

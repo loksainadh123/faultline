@@ -21,15 +21,15 @@ FLAGS_DIR := .chaos/flags
 SHELL_SCRIPTS := $(wildcard scripts/*.sh infra/*/*.sh infra/*/*/*.sh)
 JAVA_SERVICES := order-service payment-service
 PYTHON_SERVICES := payment-provider-sim inventory-service notification-service
-# Every uv project: the Python services, the fault injector's CLI, the MCP tool server
-# and the incident agent.
-PYTHON_PROJECTS := $(addprefix services/,$(PYTHON_SERVICES)) chaos mcp-observability agent
+# Every uv project: the Python services, the fault injector's CLI, the MCP tool server,
+# the incident agent and the evaluation harness.
+PYTHON_PROJECTS := $(addprefix services/,$(PYTHON_SERVICES)) chaos mcp-observability agent evals
 
 # Maven runs on the host: cap its heap so a build doesn't squeeze an 8 GB laptop.
 # Testcontainers reuse keeps test databases/brokers running between test runs.
 MVN_ENV := MAVEN_OPTS="-Xmx512m" TESTCONTAINERS_REUSE_ENABLE=true
 
-.PHONY: help env-check up-core up-obs up-chaos up-agent index-runbooks load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification test-e2e test-obs test-rules test-alerts test-deploy test-chaos-wiring test-chaos-cli test-mcp test-mcp-live test-agent test-agent-live chaos test-chaos deploy fmt lint
+.PHONY: help env-check up-core up-obs up-chaos up-agent index-runbooks load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification test-e2e test-obs test-rules test-alerts test-deploy test-chaos-wiring test-chaos-cli test-mcp test-mcp-live test-agent test-agent-live test-evals chaos test-chaos deploy fmt lint
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -107,7 +107,7 @@ mem: ## Show memory and CPU per Faultline container, once
 
 # Service suites run one after another, never in parallel: each starts its own
 # Testcontainers, and running them together would not fit in memory.
-test: test-order test-payment test-provider-sim test-inventory test-notification test-chaos-cli test-mcp test-agent test-rules ## Run every service suite, the chaos CLI's, the MCP server's, the agent's and the alert rule tests, one after another (no stack needed)
+test: test-order test-payment test-provider-sim test-inventory test-notification test-chaos-cli test-mcp test-agent test-evals test-rules ## Run every service suite, the chaos CLI's, the MCP server's, the agent's, the eval harness's and the alert rule tests, one after another (no stack needed)
 
 test-order: ## order-service: unit, integration and contract tests
 	cd services/order-service && $(MVN_ENV) ./mvnw -B verify
@@ -127,12 +127,15 @@ test-notification: ## notification-service: pytest with Testcontainers
 test-chaos-cli: ## Fault injector CLI: scenario schema, actions, run loop (no stack needed)
 	cd chaos && uv run --locked pytest
 
-# Coverage is required (>= 80% of lines) for the MCP server and the agent.
+# Coverage is required (>= 80% of lines) for the MCP server, the agent and the eval harness.
 test-mcp: ## MCP tool server: unit and protocol tests with coverage (no stack needed)
 	cd mcp-observability && uv run --locked pytest --cov --cov-report=term-missing --cov-fail-under=80
 
 test-agent: ## Incident agent: unit, store and API tests with coverage, every model faked (no stack needed)
 	cd agent && uv run --locked pytest --cov --cov-report=term-missing --cov-fail-under=80
+
+test-evals: ## Eval harness: replay, scoring and report tests with coverage, every model faked (no stack needed)
+	cd evals && uv run --locked pytest --cov --cov-report=term-missing --cov-fail-under=80
 
 test-mcp-live: env-check ## Call every MCP tool over HTTP against the live stack (run `make up-agent` first)
 	./scripts/smoke-mcp.sh

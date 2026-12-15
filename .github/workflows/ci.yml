@@ -118,6 +118,16 @@ jobs:
           version: "0.13.15"
       - run: make test-agent
 
+  evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2 # exact: no floating major tags since v8
+        with:
+          version: "0.13.15"
+      - run: make test-evals
+
   secret-scan:
     runs-on: ubuntu-latest
     steps:

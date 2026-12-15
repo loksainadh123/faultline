@@ -1,0 +1,63 @@
+[project]
+name = "faultline-evals"
+version = "0.1.0"
+description = "Evaluation harness: records live incidents, replays them for agent variants V0-V3 and scores the diagnoses against ground truth"
+requires-python = ">=3.12"
+dependencies = [
+    "faultline-chaos",
+    "incident-agent",
+    "pydantic>=2.14.4",
+    "pyyaml>=6.0.4",
+]
+
+[project.scripts]
+evals = "evals.cli:main"
+
+[tool.uv.sources]
+# The harness drives the real agent and the real fault injector, not copies of them.
+faultline-chaos = { path = "../chaos", editable = true }
+incident-agent = { path = "../agent", editable = true }
+
+[build-system]
+requires = ["uv_build>=0.13.15,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "evals"
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.7",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes, isort, bugbear, pyupgrade, simplify, naming
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "N"]
+
+[tool.ruff.lint.isort]
+known-local-folder = ["conftest"]
+
+[tool.mypy]
+strict = true
+
+[[tool.mypy.overrides]]
+# PyYAML ships no type hints (its stubs are a separate package).
+module = ["yaml.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.coverage.run]
+source = ["evals"]
+branch = true
