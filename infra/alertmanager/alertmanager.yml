@@ -1,9 +1,9 @@
 # Alertmanager: groups Prometheus' alerts and sends them to the incident agent.
 #
-# The agent (Phase 5) listens at http://agent:8086/alerts on the Compose
-# network. Until then nothing answers there: Alertmanager logs the failed
-# delivery and retries. `make test-alerts` stands in a throwaway receiver
-# under the same name to check delivery end to end.
+# The incident agent listens at http://agent:8086/alerts on the Compose network
+# (`make up-agent`); without it, Alertmanager logs the failed delivery and
+# retries. `make test-alerts` stands in a throwaway receiver under the same name
+# to check delivery end to end.
 
 route:
   receiver: agent

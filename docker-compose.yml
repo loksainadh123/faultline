@@ -323,7 +323,8 @@ services:
     stop_grace_period: 30s
 
   # Stands in for the incident agent (hostname `agent`) during `make test-alerts`
-  # only; its own profile keeps it out of every other command.
+  # only; its own profile keeps it out of every other command. The test stops the
+  # real agent while it runs, so only one container answers as `agent`.
   alert-receiver:
     image: python:3.12.16-slim
     profiles: [alert-test]
@@ -526,6 +527,43 @@ services:
     healthcheck:
       # The slim image has no curl; Python is already there.
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8087/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # The incident agent (ADR 0011): Alertmanager's webhook receiver, which groups
+  # alerts into incidents and investigates each with the model over the MCP tools.
+  # Remediation is never automatic: it only suggests.
+  agent:
+    build: ./agent
+    image: faultline/agent:dev
+    profiles: [agent]
+    mem_limit: 128m
+    memswap_limit: 128m
+    logging: *logging
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mcp-observability:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres
+      DB_NAME: agent
+      DB_USER: agent_svc
+      DB_PASSWORD: ${AGENT_DB_PASSWORD:?set it in .env}
+      MCP_URL: http://mcp-observability:8087/mcp
+      TOPOLOGY_FILE: /etc/faultline/topology.yaml
+      LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
+      LLM_MODEL: ${LLM_MODEL:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    volumes:
+      - ./topology.yaml:/etc/faultline/topology.yaml:ro
+    ports:
+      - "127.0.0.1:8086:8086"
+    healthcheck:
+      # The slim image has no curl; Python is already there.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8086/health', timeout=2)"]
       interval: 5s
       timeout: 3s
       retries: 10

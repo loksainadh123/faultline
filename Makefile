@@ -29,7 +29,7 @@ PYTHON_PROJECTS := $(addprefix services/,$(PYTHON_SERVICES)) chaos mcp-observabi
 # Testcontainers reuse keeps test databases/brokers running between test runs.
 MVN_ENV := MAVEN_OPTS="-Xmx512m" TESTCONTAINERS_REUSE_ENABLE=true
 
-.PHONY: help env-check up-core up-obs up-chaos up-agent index-runbooks load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification test-e2e test-obs test-rules test-alerts test-deploy test-chaos-wiring test-chaos-cli test-mcp test-mcp-live test-agent chaos test-chaos deploy fmt lint
+.PHONY: help env-check up-core up-obs up-chaos up-agent index-runbooks load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification test-e2e test-obs test-rules test-alerts test-deploy test-chaos-wiring test-chaos-cli test-mcp test-mcp-live test-agent test-agent-live chaos test-chaos deploy fmt lint
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -77,10 +77,11 @@ up-chaos: env-check | $(FLAGS_DIR) ## Obs stack plus Toxiproxy between services 
 
 # The obs stack plus the MCP tool server. --no-deps: the obs stack is already up, and
 # without it Compose would recreate the services with trace export off.
-up-agent: up-obs ## Obs stack plus the MCP tool server for the incident agent (http://localhost:8087/mcp)
+up-agent: up-obs ## Obs stack plus the MCP tool server and the incident agent (http://localhost:8086/incidents)
 	./scripts/setup-agent-db.sh
 	$(AGENT) up -d --wait --build --no-deps mcp-observability
 	$(MAKE) index-runbooks
+	$(AGENT) up -d --wait --build --no-deps agent
 
 # A one-shot job, so `run` rather than `up` (see redpanda-init above). Unchanged
 # runbook sections are not embedded again, so re-running it costs little.
@@ -126,15 +127,18 @@ test-notification: ## notification-service: pytest with Testcontainers
 test-chaos-cli: ## Fault injector CLI: scenario schema, actions, run loop (no stack needed)
 	cd chaos && uv run --locked pytest
 
-# Coverage is required (>= 80% of lines) for the MCP server and, later, the agent.
+# Coverage is required (>= 80% of lines) for the MCP server and the agent.
 test-mcp: ## MCP tool server: unit and protocol tests with coverage (no stack needed)
 	cd mcp-observability && uv run --locked pytest --cov --cov-report=term-missing --cov-fail-under=80
 
-test-agent: ## Incident agent: unit tests with coverage, every model faked (no stack needed)
+test-agent: ## Incident agent: unit, store and API tests with coverage, every model faked (no stack needed)
 	cd agent && uv run --locked pytest --cov --cov-report=term-missing --cov-fail-under=80
 
 test-mcp-live: env-check ## Call every MCP tool over HTTP against the live stack (run `make up-agent` first)
 	./scripts/smoke-mcp.sh
+
+test-agent-live: env-check ## Send the agent a synthetic alert and check the stored investigation (run `make up-agent` first)
+	./scripts/smoke-agent.sh
 
 test-infra: env-check ## Smoke-test the running core stack (run `make up-core` first)
 	./scripts/smoke-core.sh
