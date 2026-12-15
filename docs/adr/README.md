@@ -16,3 +16,6 @@ supersedes it.
 | [0008](0008-memory-limits-are-hard-caps.md) | Memory limits are hard caps: no swap for any container | Accepted |
 | [0009](0009-mcp-tool-server.md) | MCP tool server: eight read-only named tools over stateless HTTP, in their own container | Accepted |
 | [0010](0010-runbook-search.md) | Runbook search: pgvector in the existing Postgres, Gemini embeddings with a hashing fallback | Accepted |
+| [0011](0011-agent-loop.md) | Incident agent: a plain-Python loop with native tool calling, one investigation per incident | Accepted |
+| [0012](0012-llm-providers.md) | LLM providers: one interface over the providers' REST APIs, Gemini by default | Accepted |
+| [0013](0013-evidence-verification.md) | Evidence verification: cited ids must exist and quoted values must appear | Accepted |
