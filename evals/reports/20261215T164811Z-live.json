@@ -1,0 +1,56 @@
+{
+ "created_at": "2026-12-15T16:48:11Z",
+ "git_commit": "50ff571-dirty",
+ "mode": "live",
+ "provider": "gemini",
+ "model": "gemini-3.5-flash-lite",
+ "variants": [
+  "V3"
+ ],
+ "fixtures": [
+  "evals/fixtures/provider-errors/provider-errors-20261215T165009Z.json"
+ ],
+ "results": [
+  {
+   "run_id": "provider-errors-20261215T165009Z",
+   "scenario_id": "provider-errors",
+   "variant": "V3",
+   "repeat": 1,
+   "mode": "live",
+   "provider": "gemini",
+   "model": "gemini-3.5-flash-lite",
+   "outcome": "diagnosed",
+   "error": null,
+   "root_cause_service": "payment-provider-sim",
+   "category": "external_provider_degraded",
+   "alternative": "payment-provider-sim/dependency_latency",
+   "confidence_submitted": 0.95,
+   "confidence_after_check": 0.95,
+   "needs_human": false,
+   "truth_service": "payment-provider-sim",
+   "truth_category": "external_provider_degraded",
+   "red_herring": null,
+   "service_correct": true,
+   "category_correct": true,
+   "root_cause_correct": true,
+   "top2_correct": true,
+   "fell_for_herring": null,
+   "evidence_items": 4,
+   "evidence_unverified": 0,
+   "steps": 9,
+   "tool_calls": 8,
+   "repairs": 0,
+   "budget_exhausted": null,
+   "input_tokens": 102934,
+   "output_tokens": 614,
+   "estimated_cost_usd": 0.0324152,
+   "duration_s": 68.737,
+   "replay_exact": null,
+   "replay_closest": null,
+   "replay_missed": null,
+   "from_injection_s": 370.4,
+   "from_alert_s": 102.5
+  }
+ ],
+ "undetected": []
+}
