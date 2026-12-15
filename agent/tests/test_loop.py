@@ -1,7 +1,7 @@
 import asyncio
 import logging
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from typing import Any
 
 import pytest
@@ -22,27 +22,11 @@ from incident_agent.loop import Budget, Investigation, Investigator, Outcome
 from incident_agent.prompts import DATA_CLOSE, DATA_OPEN, FINAL_TURN
 from incident_agent.tools import ToolOutcome, ToolServerError
 
+from conftest import FakeTools
+
 SERVICES = ["payment-service", "redis"]
 # Assembled at runtime so the secret scanner does not flag a fake key.
 FAKE_KEY = "AIza" + "B" * 35
-
-
-class FakeTools:
-    """Every call gets the next id; outputs are fixed per tool name."""
-
-    def __init__(self, outputs: Mapping[str, str | ToolOutcome] | None = None) -> None:
-        self.outputs = dict(outputs or {"get_service_topology": '{"nodes":["redis"]}'})
-        self.calls: list[tuple[str, dict[str, Any]]] = []
-
-    async def list_tools(self) -> list[ToolSpec]:
-        return [ToolSpec(name, f"{name} tool", {"type": "object"}) for name in self.outputs]
-
-    async def call(self, name: str, arguments: Mapping[str, Any]) -> ToolOutcome:
-        self.calls.append((name, dict(arguments)))
-        output = self.outputs[name]
-        if isinstance(output, ToolOutcome):
-            return output
-        return ToolOutcome(f"tc_{len(self.calls):016x}", output)
 
 
 class DownTools(FakeTools):
@@ -153,6 +137,7 @@ async def test_an_invalid_submission_gets_one_repair() -> None:
     tools = FakeTools()
     result = await investigator(provider, tools).investigate("alert")
     assert result.outcome is Outcome.DIAGNOSED and result.repairs == 1
+    assert result.repair_problems[0].startswith("category: Input should be")
     # Nothing else in the turn with the bad submission was run.
     assert tools.calls == []
     repair = provider.requests[1].messages[-1]

@@ -115,11 +115,16 @@ class Investigation:
     steps: list[StepRecord] = field(default_factory=list)
     tool_calls: list[ToolCallRecord] = field(default_factory=list)
     usage: Usage = field(default_factory=Usage)
-    repairs: int = 0
+    # Why the model was asked to repair its answer (at most once).
+    repair_problems: list[str] = field(default_factory=list)
     # Which budget forced the final turn, if one did: "steps", "tokens" or "wall_clock".
     budget_exhausted: str | None = None
     error: str | None = None
     duration_s: float = 0.0
+
+    @property
+    def repairs(self) -> int:
+        return len(self.repair_problems)
 
 
 class Investigator:
@@ -239,7 +244,7 @@ class _Run:
             if self.result.repairs >= 1:
                 self.fail(f"the diagnosis was still invalid after a repair: {exc}")
                 return True
-            self.result.repairs += 1
+            self._note_repair(str(exc))
             results = [
                 ToolResult(c, repair_request(str(exc)), is_error=True)
                 if c is call
@@ -256,9 +261,13 @@ class _Run:
         if self.result.repairs >= 1:
             self.fail(f"the model stopped without submitting a diagnosis ({problem})")
             return False
-        self.result.repairs += 1
+        self._note_repair(problem)
         self._reply(UserText(repair_request(problem)))
         return True
+
+    def _note_repair(self, problem: str) -> None:
+        self.result.repair_problems.append(problem)
+        log.warning("asked the model to repair its answer", extra={"problem": problem})
 
     def _reply(self, message: ToolResults | UserText) -> None:
         """Send the next user turn, adding the final-turn notice when a budget is spent."""
