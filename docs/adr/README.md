@@ -19,3 +19,4 @@ supersedes it.
 | [0011](0011-agent-loop.md) | Incident agent: a plain-Python loop with native tool calling, one investigation per incident | Accepted |
 | [0012](0012-llm-providers.md) | LLM providers: one interface over the providers' REST APIs, Gemini by default | Accepted |
 | [0013](0013-evidence-verification.md) | Evidence verification: cited ids must exist and quoted values must appear | Accepted |
+| [0014](0014-record-replay-evals.md) | Evals: record incidents live, score agent variants in replay | Accepted |
