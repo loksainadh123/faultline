@@ -63,7 +63,8 @@ laptop time and quota, and no two runs would see the same incident.
   runs report how long the model took, not how long detection took.
 - Fixtures carry real log lines, so the secret scanner sees them. Consumers
   log Kafka keys (order ids) as `key=<uuid>`, which gitleaks' generic rule
-  flags; `.gitleaks.toml` allows exactly that shape and nothing else.
+  flags; `.gitleaks.toml` allows exactly that shape and nothing else (or the
+  start of such a UUID, where gitleaks' chunked read cuts a long line).
 - Results from a non-deterministic model vary between runs. Repeats and the
   intervals make that visible; they do not remove it.
 
