@@ -115,8 +115,10 @@ services:
     # Kafka-API-compatible broker; see docs/adr/0001-redpanda-for-local-kafka.md.
     image: docker.redpanda.com/redpandadata/redpanda:v26.3.2
     profiles: [core]
-    mem_limit: 768m
-    memswap_limit: 768m
+    # Lowered from 768m (--memory 512M) in Phase 5 to make room for the agent within
+    # the 3.5 GiB profile budget; measured use is in docs/RESOURCES.md.
+    mem_limit: 576m
+    memswap_limit: 576m
     logging: *logging
     command:
       - redpanda
@@ -124,7 +126,7 @@ services:
       # Dev mode: no fsync, relaxed resource checks. Fine locally, never in prod.
       - --mode=dev-container
       - --smp=1
-      - --memory=512M
+      - --memory=384M
       - --reserve-memory=0M
       - --overprovisioned
       - --default-log-level=warn
