@@ -101,10 +101,10 @@ def _content(message: Message) -> dict[str, Any]:
     if isinstance(message, UserText):
         return {"role": "user", "parts": [{"text": message.text}]}
     if isinstance(message, ToolResults):
-        return {
-            "role": "user",
-            "parts": [_function_response(r.call, r.content, r.is_error) for r in message.results],
-        }
+        parts = [_function_response(r.call, r.content, r.is_error) for r in message.results]
+        if message.text:
+            parts.append({"text": message.text})
+        return {"role": "user", "parts": parts}
     if message.raw is not None:
         return dict(message.raw)
     # A turn with nothing to replay (blocked by a filter): say so rather than send nothing.

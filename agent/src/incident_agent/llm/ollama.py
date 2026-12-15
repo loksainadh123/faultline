@@ -88,10 +88,13 @@ def _messages(message: Message) -> list[dict[str, Any]]:
     if isinstance(message, UserText):
         return [{"role": "user", "content": message.text}]
     if isinstance(message, ToolResults):
-        return [
+        turns: list[dict[str, Any]] = [
             {"role": "tool", "tool_name": r.call.name, "content": r.content}
             for r in message.results
         ]
+        if message.text:
+            turns.append({"role": "user", "content": message.text})
+        return turns
     if message.raw is not None:
         return [dict(message.raw)]
     return [{"role": "assistant", "content": message.text}]

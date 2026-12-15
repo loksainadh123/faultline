@@ -82,7 +82,12 @@ class UserText:
 
 @dataclass(frozen=True)
 class ToolResults:
+    """One user turn answering every call of the previous model turn. `text`, if set,
+    follows the results in the same turn (a repair request, the budget notice): the
+    providers differ on two user turns in a row, so the loop never sends them."""
+
     results: list[ToolResult]
+    text: str | None = None
 
 
 Message = UserText | ModelTurn | ToolResults

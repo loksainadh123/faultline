@@ -83,18 +83,19 @@ def _message(message: Message) -> dict[str, Any]:
     if isinstance(message, UserText):
         return {"role": "user", "content": message.text}
     if isinstance(message, ToolResults):
-        return {
-            "role": "user",
-            "content": [
-                {
-                    "type": "tool_result",
-                    "tool_use_id": r.call.id,
-                    "content": r.content,
-                    "is_error": r.is_error,
-                }
-                for r in message.results
-            ],
-        }
+        content: list[dict[str, Any]] = [
+            {
+                "type": "tool_result",
+                "tool_use_id": r.call.id,
+                "content": r.content,
+                "is_error": r.is_error,
+            }
+            for r in message.results
+        ]
+        # Text after the tool results, in the same user turn.
+        if message.text:
+            content.append({"type": "text", "text": message.text})
+        return {"role": "user", "content": content}
     if message.raw:
         return {"role": "assistant", "content": message.raw}
     return {"role": "assistant", "content": message.text or "(no answer)"}

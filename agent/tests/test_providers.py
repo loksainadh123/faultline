@@ -105,7 +105,9 @@ async def test_gemini_sends_the_conversation_in_its_format() -> None:
     history: list[Message] = [
         UserText("alert!"),
         first,
-        ToolResults([ToolResult(call, '{"value": 0.46}'), ToolResult(local, "boom", True)]),
+        ToolResults(
+            [ToolResult(call, '{"value": 0.46}'), ToolResult(local, "boom", True)], "then submit"
+        ),
     ]
     await provider.complete("be careful", history, [TOOL])
 
@@ -130,6 +132,7 @@ async def test_gemini_sends_the_conversation_in_its_format() -> None:
                     },
                     # A made-up id is never sent to Gemini.
                     {"functionResponse": {"name": "query_metrics", "response": {"error": "boom"}}},
+                    {"text": "then submit"},
                 ],
             },
         ],
@@ -251,7 +254,7 @@ async def test_anthropic_sends_the_conversation_in_its_format() -> None:
     history: list[Message] = [
         UserText("alert!"),
         first,
-        ToolResults([ToolResult(first.tool_calls[0], "no such service", True)]),
+        ToolResults([ToolResult(first.tool_calls[0], "no such service", True)], "then submit"),
         ModelTurn("plain", [], Usage(), StopReason.END),
     ]
     await provider.complete("be careful", history, [])
@@ -278,7 +281,8 @@ async def test_anthropic_sends_the_conversation_in_its_format() -> None:
                         "tool_use_id": "toolu_1",
                         "content": "no such service",
                         "is_error": True,
-                    }
+                    },
+                    {"type": "text", "text": "then submit"},
                 ],
             },
             {"role": "assistant", "content": "plain"},
@@ -362,7 +366,7 @@ async def test_ollama_sends_the_conversation_in_its_format() -> None:
     history: list[Message] = [
         UserText("alert!"),
         first,
-        ToolResults([ToolResult(first.tool_calls[0], "0.46")]),
+        ToolResults([ToolResult(first.tool_calls[0], "0.46")], "then submit"),
         ModelTurn("plain", [], Usage(), StopReason.END),
     ]
     await provider.complete("be careful", history, [])
@@ -384,6 +388,7 @@ async def test_ollama_sends_the_conversation_in_its_format() -> None:
             {"role": "user", "content": "alert!"},
             OLLAMA_CALL["message"],
             {"role": "tool", "tool_name": "query_metrics", "content": "0.46"},
+            {"role": "user", "content": "then submit"},
             {"role": "assistant", "content": "plain"},
         ],
         "stream": False,
