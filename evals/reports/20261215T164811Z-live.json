@@ -34,7 +34,8 @@
   "evals/fixtures/red-herring-warnings/red-herring-warnings-20261215T205628Z.json",
   "evals/fixtures/redis-down/redis-down-20261215T211046Z.json",
   "evals/fixtures/redis-down/redis-down-20261215T211727Z.json",
-  "evals/fixtures/memory-leak-inventory/memory-leak-inventory-20261215T212900Z.json"
+  "evals/fixtures/memory-leak-inventory/memory-leak-inventory-20261215T212900Z.json",
+  "evals/fixtures/memory-leak-inventory/memory-leak-inventory-20261215T220754Z.json"
  ],
  "results": [
   {
@@ -1116,6 +1117,46 @@
    "replay_missed": null,
    "from_injection_s": 255.7,
    "from_alert_s": 98.6
+  },
+  {
+   "run_id": "memory-leak-inventory-20261215T220754Z",
+   "scenario_id": "memory-leak-inventory",
+   "variant": "V3",
+   "repeat": 1,
+   "mode": "live",
+   "provider": "gemini",
+   "model": "gemini-3.5-flash-lite",
+   "outcome": "diagnosed",
+   "error": null,
+   "root_cause_service": "inventory-service",
+   "category": "resource_exhaustion",
+   "alternative": null,
+   "confidence_submitted": 1.0,
+   "confidence_after_check": 1.0,
+   "needs_human": false,
+   "truth_service": "inventory-service",
+   "truth_category": "resource_exhaustion",
+   "red_herring": null,
+   "service_correct": true,
+   "category_correct": true,
+   "root_cause_correct": true,
+   "top2_correct": true,
+   "fell_for_herring": null,
+   "evidence_items": 2,
+   "evidence_unverified": 0,
+   "steps": 10,
+   "tool_calls": 9,
+   "repairs": 0,
+   "budget_exhausted": null,
+   "input_tokens": 102232,
+   "output_tokens": 484,
+   "estimated_cost_usd": 0.0318796,
+   "duration_s": 57.741,
+   "replay_exact": null,
+   "replay_closest": null,
+   "replay_missed": null,
+   "from_injection_s": 256.2,
+   "from_alert_s": 93.6
   }
  ],
  "undetected": []
