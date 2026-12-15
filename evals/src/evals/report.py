@@ -31,6 +31,9 @@ class Report(BaseModel):
     variants: list[str]
     fixtures: list[str]
     results: list[Result]
+    # Live runs whose fault raised no alert in time: a miss of the alerting, not the agent,
+    # so it is reported apart from the accuracy figures.
+    undetected: list[str] = []
 
 
 def report_path(directory: Path, created_at: datetime, mode: Mode) -> Path:
@@ -99,6 +102,7 @@ def render(reports: Sequence[Report], sources: Sequence[str]) -> str:
     for mode in ("live", "replay"):
         if by_mode[mode]:
             lines += _mode_section(mode, by_mode[mode], [r for r in reports if r.mode == mode])
+    lines += _undetected([run for report in reports for run in report.undetected])
     lines += _failures(list(_ordered([r for rs in by_mode.values() for r in rs])))
     return "\n".join(lines).rstrip() + "\n"
 
@@ -142,8 +146,9 @@ def _mode_section(mode: str, results: list[Result], reports: list[Report]) -> li
     if any(s.from_alert_median_s is not None for s in summaries.values()):
         out += [
             "",
-            "Time to diagnosis, live: from the first alert firing, and from the fault being "
-            "injected (alerting itself takes minutes: rules wait 2 minutes before firing).",
+            "Time to diagnosis, live: from when the first alert started firing (after its "
+            "rule's `for:` wait), and from the moment the fault was injected. Both include "
+            "the 30 s wait for related alerts.",
             "",
             "| Variant | From alert (median / p90) | From injection (median / p90) |",
             "|---|---|---|",
@@ -168,6 +173,20 @@ def _mode_section(mode: str, results: list[Result], reports: list[Report]) -> li
         out.append(f"| {scenario} | " + " | ".join(cells) + " |")
     out.append("")
     return out
+
+
+def _undetected(run_ids: list[str]) -> list[str]:
+    if not run_ids:
+        return []
+    return [
+        "## Faults the alerting missed",
+        "",
+        "These live runs raised no alert in time, so the agent was never asked; they are "
+        "not counted in any accuracy above.",
+        "",
+        *[f"- `{run_id}`" for run_id in sorted(run_ids)],
+        "",
+    ]
 
 
 def _failures(results: list[Result]) -> list[str]:

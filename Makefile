@@ -29,7 +29,7 @@ PYTHON_PROJECTS := $(addprefix services/,$(PYTHON_SERVICES)) chaos mcp-observabi
 # Testcontainers reuse keeps test databases/brokers running between test runs.
 MVN_ENV := MAVEN_OPTS="-Xmx512m" TESTCONTAINERS_REUSE_ENABLE=true
 
-.PHONY: help env-check up-core up-obs up-chaos up-agent index-runbooks load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification test-e2e test-obs test-rules test-alerts test-deploy test-chaos-wiring test-chaos-cli test-mcp test-mcp-live test-agent test-agent-live test-evals chaos test-chaos deploy fmt lint
+.PHONY: help env-check up-core up-obs up-chaos up-agent up-eval index-runbooks load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification test-e2e test-obs test-rules test-alerts test-deploy test-chaos-wiring test-chaos-cli test-mcp test-mcp-live test-agent test-agent-live test-evals eval-live eval-replay eval-report chaos test-chaos deploy fmt lint
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -82,6 +82,16 @@ up-agent: up-obs ## Obs stack plus the MCP tool server and the incident agent (h
 	$(AGENT) up -d --wait --build --no-deps mcp-observability
 	$(MAKE) index-runbooks
 	$(AGENT) up -d --wait --build --no-deps agent
+
+# The stack for live evals: chaos mode plus the MCP tool server, without the agent
+# container. The harness runs the agent itself, on the host; an agent container would
+# investigate the same alerts and spend the same model quota (and 128 MiB). Limits come
+# to 3,408 MiB, and 3,472 MiB while k6 runs (docs/RESOURCES.md).
+up-eval: up-chaos ## Chaos stack plus the MCP tool server, for live evals (no agent container)
+	./scripts/setup-agent-db.sh
+	$(CHAOS) --profile agent up -d --wait --build --no-deps mcp-observability
+	$(MAKE) index-runbooks
+	$(CHAOS) --profile agent stop agent
 
 # A one-shot job, so `run` rather than `up` (see redpanda-init above). Unchanged
 # runbook sections are not embedded again, so re-running it costs little.
@@ -180,6 +190,20 @@ test-chaos: env-check ## Run fault scenarios one after another, each must pass; 
 		(cd chaos && uv run --locked chaos run $$s) || failed="$$failed $$s"; \
 	done; \
 	if [ -n "$$failed" ]; then echo "failed:$$failed"; exit 1; fi; echo "all scenarios passed"
+
+# Evals (evals/, ADR 0014). Live: one scenario at a time with automatic revert, each run
+# recorded as a fixture; e.g. `make eval-live SCENARIOS="redis-down" RUNS=2`, and
+# APPEND=<report> adds to an earlier live report. Replay needs no stack.
+RUNS ?= 1
+VARIANTS ?= V0,V1,V2,V3
+eval-live: env-check ## Inject SCENARIOS RUNS times each, investigate live, record fixtures (run make up-eval first)
+	set -a && . ./.env && set +a && cd evals && uv run --locked evals live $(SCENARIOS) --runs $(RUNS) $(if $(APPEND),--append $(abspath $(APPEND)))
+
+eval-replay: env-check ## Score VARIANTS on every recorded incident (no stack needed); RESUME=<report> continues one
+	set -a && . ./.env && set +a && cd evals && uv run --locked evals replay --variants $(VARIANTS) $(if $(RESUME),--resume $(abspath $(RESUME)))
+
+eval-report: ## Write EVALS.md from every report in evals/reports (or REPORTS="a.json b.json")
+	cd evals && uv run --locked evals report $(abspath $(or $(REPORTS),$(wildcard evals/reports/*.json)))
 
 # Rebuild one service, record it in the deploy log and as a Grafana annotation;
 # e.g. `make deploy SERVICE=payment-service VERSION=1.2.0` (VERSION is optional).

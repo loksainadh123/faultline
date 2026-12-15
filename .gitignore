@@ -31,3 +31,6 @@ target/
 # Node
 node_modules/
 dist/
+
+# An eval report being rewritten; it replaces the report when complete
+evals/reports/*.tmp

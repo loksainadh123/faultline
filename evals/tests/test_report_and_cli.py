@@ -124,10 +124,13 @@ def test_render_tables_and_failures() -> None:
         ]
     )
     live = report([result(mode="live", from_alert_s=50.0, from_injection_s=260.0)], mode="live")
+    live.undetected.append("memory-leak-inventory-20261215T120000Z")
     text = render([live, replayed], ["evals/reports/a.json", "evals/reports/b.json"])
     assert text.startswith("# Evaluation results\n")
     assert "Do not edit by hand" in text and "`evals/reports/b.json`" in text
     assert "## Live runs" in text and "## Replay runs" in text
+    assert "## Faults the alerting missed" in text
+    assert "- `memory-leak-inventory-20261215T120000Z`" in text
     assert text.index("## Live runs") < text.index("## Replay runs")
     assert "| V3: V2 + evidence verification" in text
     assert "| 1/2 (50% [" in text  # V3 replay root cause

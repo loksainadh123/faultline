@@ -24,7 +24,7 @@ class ProviderFailedError(Exception):
     """The model provider failed, so the run measured nothing; the session stops."""
 
 
-class _Watched:
+class Watched:
     """Remembers whether the provider raised: the loop turns that into a failed
     investigation, which would wrongly count against the agent."""
 
@@ -57,7 +57,7 @@ class Session:
 async def replay_one(fixture: Fixture, variant: Variant, repeat: int, session: Session) -> Result:
     replay = ReplayTools(fixture)
     available = [tool.name for tool in fixture.tools]
-    provider = _Watched(session.new_provider())
+    provider = Watched(session.new_provider())
     investigator = Investigator(
         provider,
         Restricted(replay, variant.allowed_tools(available)),
