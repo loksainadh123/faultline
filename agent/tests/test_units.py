@@ -13,6 +13,7 @@ from incident_agent.config import Settings
 from incident_agent.grouping import Join, New, OpenIncident, Repeat, place
 from incident_agent.llm.fake import FakeProvider
 from incident_agent.loop import Budget, Investigator, Outcome
+from incident_agent.prompts import SYSTEM_PROMPT, system_prompt
 from incident_agent.smoke import smoke_script
 from incident_agent.topology import Topology, load_topology
 
@@ -170,3 +171,23 @@ async def test_the_smoke_script_submits_verified_evidence(topology: Topology) ->
     assert result.outcome is Outcome.DIAGNOSED
     assert result.verification is not None and result.verification.unverified == 0
     assert result.diagnosis is not None and result.diagnosis.needs_human
+
+
+def test_the_deployed_prompt_is_the_full_variant() -> None:
+    assert system_prompt(tools=True, runbooks=True, reasoning=True, checked=True) == SYSTEM_PROMPT
+    assert (
+        "get_service_topology" in SYSTEM_PROMPT and "search the runbooks" in SYSTEM_PROMPT.lower()
+    )
+    assert "Code checks each quote" in SYSTEM_PROMPT
+
+
+def test_variant_prompts_leave_out_what_the_variant_lacks() -> None:
+    plain = system_prompt(reasoning=False, checked=False)
+    assert "get_service_topology" not in plain and "red herrings" not in plain
+    assert "Code checks each quote" not in plain
+    assert "Search the runbooks" in plain
+    no_runbooks = system_prompt(runbooks=False, reasoning=False, checked=False)
+    assert "runbook" not in no_runbooks.lower()
+    alone = system_prompt(tools=False)
+    assert "no tools" in alone and "Leave evidence empty" in alone
+    assert "tool_call_id" not in alone

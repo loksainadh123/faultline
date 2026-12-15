@@ -59,8 +59,10 @@ class Evidence(_Strict):
             min_length=1,
             max_length=5,
             description=(
+                # Whether the quotes are checked is the prompt's to say: evaluation
+                # variants V0-V2 run without that claim (Phase 6).
                 "Values copied exactly from that tool result (a number, a log text, a "
-                "name), each from a single field. Code checks that each one appears there."
+                "name), each from a single field."
             ),
         ),
     ]

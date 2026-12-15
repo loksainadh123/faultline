@@ -164,6 +164,22 @@ async def test_an_answer_in_text_gets_one_repair() -> None:
     assert isinstance(nudge, UserText) and "no tool was called" in nudge.text
 
 
+async def test_with_no_tools_the_repair_asks_only_for_a_submission() -> None:
+    provider = FakeProvider([text("It is redis."), calls((SUBMIT_TOOL, answer()))])
+    no_tools = FakeTools()
+    no_tools.outputs = {}
+    result = await investigator(provider, no_tools).investigate("alert")
+    assert result.outcome is Outcome.DIAGNOSED and result.repairs == 1
+    assert [t.name for t in provider.requests[0].tools] == [SUBMIT_TOOL]
+    assert result.repair_problems == [f"no tool was called; call {SUBMIT_TOOL}"]
+
+
+async def test_the_system_prompt_can_be_replaced() -> None:
+    provider = FakeProvider([calls((SUBMIT_TOOL, answer()))])
+    await investigator(provider, system_prompt="variant prompt").investigate("alert")
+    assert provider.requests[0].system == "variant prompt"
+
+
 async def test_two_answers_in_text_fail_safely() -> None:
     result = await run([text("redis"), text("still redis")])
     assert result.outcome is Outcome.FAILED

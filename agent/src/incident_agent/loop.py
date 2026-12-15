@@ -136,6 +136,7 @@ class Investigator:
         budget: Budget | None = None,
         *,
         apply_verification: bool = True,
+        system_prompt: str = SYSTEM_PROMPT,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._provider = provider
@@ -143,6 +144,7 @@ class Investigator:
         self._services = tuple(services)
         self._budget = budget or Budget()
         self._apply_verification = apply_verification
+        self._system_prompt = system_prompt
         self._clock = clock
 
     async def investigate(self, alerts: str) -> Investigation:
@@ -154,6 +156,7 @@ class Investigator:
             self._services,
             budget,
             self._apply_verification,
+            self._system_prompt,
             self._clock,
             alerts,
         )
@@ -178,6 +181,7 @@ class _Run:
         services: tuple[str, ...],
         budget: Budget,
         apply_verification: bool,
+        system_prompt: str,
         clock: Callable[[], float],
         alerts: str,
     ) -> None:
@@ -186,6 +190,7 @@ class _Run:
         self.services = services
         self.budget = budget
         self.apply_verification = apply_verification
+        self.system_prompt = system_prompt
         self.clock = clock
         self.started = clock()
         self.result = Investigation(Outcome.FAILED)
@@ -199,7 +204,14 @@ class _Run:
 
     async def loop(self) -> None:
         submit = submit_tool(self.services)
-        tools = [*await self.tools.list_tools(), submit]
+        listed = await self.tools.list_tools()
+        tools = [*listed, submit]
+        # With no tools (evaluation variant V0) the only useful move is to submit.
+        nudge = (
+            "no tool was called; investigate with the tools, then submit"
+            if listed
+            else f"no tool was called; call {SUBMIT_TOOL}"
+        )
         while True:
             turn = await self._ask([submit] if self.final_turn else tools)
             if turn.stop is StopReason.REFUSED:
@@ -215,12 +227,12 @@ class _Run:
             elif turn.tool_calls:
                 results = [await self._run_tool(call, i) for i, call in enumerate(turn.tool_calls)]
                 self._reply(ToolResults(results))
-            elif not self._repair("no tool was called; investigate with the tools, then submit"):
+            elif not self._repair(nudge):
                 return
 
     async def _ask(self, tools: list[ToolSpec]) -> ModelTurn:
         started = self.clock()
-        turn = await self.provider.complete(SYSTEM_PROMPT, self.messages, tools)
+        turn = await self.provider.complete(self.system_prompt, self.messages, tools)
         self.messages.append(turn)
         self.result.usage += turn.usage
         self.result.steps.append(
