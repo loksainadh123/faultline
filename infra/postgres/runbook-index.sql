@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS runbook_chunks (
     indexed_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (model, runbook, section)
 );
--- No vector index (HNSW, IVFFlat): with about 60 rows an exact scan is fast, and an
+-- No vector index (HNSW, IVFFlat): with about 70 rows per model an exact scan is fast, and an
 -- index would make results approximate for no gain. Revisit past ~10,000 rows.
 GRANT SELECT, INSERT, UPDATE, DELETE ON runbook_chunks TO runbook_indexer;
 GRANT SELECT ON runbook_chunks TO mcp_reader;
