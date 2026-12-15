@@ -1,0 +1,16 @@
+# gitleaks reads this file from the scanned directory; it keeps every default rule.
+[extend]
+useDefault = true
+
+# Recorded eval fixtures hold real service logs. The consumers log each Kafka
+# record's key, which is the order_id (a UUID), as "key=<uuid>", and the
+# generic-api-key rule reads that as a credential. Skip a finding only when the
+# whole match is exactly that shape.
+#
+# No `paths` clause: gitleaks 8.30.1 skipped every file under a listed path even
+# with condition = "AND", so a real token in a fixture went unreported (checked
+# with planted fake keys). The regex alone kept those findings.
+[[allowlists]]
+description = "Kafka record keys (order ids) logged as key=<uuid>"
+regexTarget = "match"
+regexes = ['''^key=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\s*$''']
