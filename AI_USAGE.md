@@ -404,3 +404,96 @@ passes on `ubuntu-latest` (run 49428090397).
 
 _To fill in: which files I read line by line, what I questioned or changed,
 anything I didn't understand at first and how I resolved it._
+
+## Phase 5: incident agent (2026-12-15)
+
+### AI's account
+
+**What the AI did:** proposed Phase 5 in four slices:
+- 5a: the LLM providers behind one interface;
+- 5b: the diagnosis schema, the evidence verifier and the MCP client;
+- 5c: the investigation loop, alert grouping, the store, the worker and the
+  API;
+- 5d: Compose, the memory budget, CI, measurements and docs.
+
+It wrote the `agent/` package and its 190 tests (99% line coverage), the
+agent's database role script, the Compose service, the live smoke test, the
+Make targets, the CI step, ADRs 0011–0013 and these notes. It ran the agent
+live against Gemini: first with canned tool outputs, then on the real stack
+with a synthetic alert and with a held `provider-errors` fault. It measured
+memory for the whole `core` + `obs` + `agent` stack under load.
+
+**What I decided:** I started the phase and then told the AI to go ahead
+with its recommended option at each decision while I was away, and to
+complete as much as possible. So these were the AI's recommendations,
+applied without my review at the time:
+- a plain Python loop over native tool calling, with the answer submitted
+  through a `submit_diagnosis` pseudo-tool (ADR 0011);
+- raw REST over httpx for every provider, so no provider SDK was added as a
+  dependency (ADR 0012);
+- quote-based evidence verification that scales confidence by the verified
+  fraction (ADR 0013);
+- one repair, a repeated-call guard, and budgets of 10 steps, 150,000
+  tokens and 240 s;
+- grouping by fingerprint, topology and a 15-minute window; one worker with
+  a 30 s settle delay;
+- **lowering Redpanda from 768 to 576 MiB** to fit the agent inside the
+  3.5 GiB budget. CLAUDE.md says a budget fix is agreed before it changes,
+  so this one needs my explicit confirmation; it is in its own commit
+  (d50b371) and easy to revert;
+- generating the agent's database password into `.env` without showing it;
+- committing locally and not pushing until I've reviewed.
+
+**Bugs found in AI-generated code during this phase:**
+
+1. **The model called the same tool 8 times (5c, live).** With a longer
+   alert text, gemini-3.5-flash-lite repeated `get_service_topology`. The
+   loop was correct; the model's behaviour changed with the input. An
+   identical call that already returned now gets "already called" instead
+   of running again.
+2. **Two user turns in a row (5c).** The final-turn and repair messages were
+   sent as a separate user message after the tool results. They now travel
+   in the same turn as the results, for every provider.
+3. **A developer note leaked into the model's schema (5b).** Pydantic sends
+   a class docstring as the schema description. The note became a comment.
+4. **A redaction test that tested the wrong thing (5c).** The scripted model
+   typed a secret into its own arguments. The test now checks the two real
+   properties: what the model receives and what is stored are redacted.
+5. **Wrong test expectations (5b, 5c).** "0.5" does match 0.4612 at one
+   decimal place, and notification-service is related to payment-service
+   through a shared topic. The expectations were fixed, not the code.
+6. **Dead code in the number parser (5b).** An `except` branch could never
+   run; coverage showed it. It was removed, and NaN and Infinity outputs got
+   their own test.
+7. **Type errors mypy caught (5c).** Pydantic alias keyword arguments and a
+   provider model name that could be `None`. Fixed at the source.
+8. **Repair reasons were not recorded (5c).** Only a count was stored. The
+   problems are now logged and stored for the evals.
+9. **A fake key in a test failed gitleaks (5a).** It is built at runtime.
+10. **A gitleaks command scanned the whole disk.** Given several paths, it
+    ignored them. It is now run once per directory.
+11. **A "fake provider" live run actually used Gemini (5d).** In zsh, a
+    command stored in a variable didn't split into words, so the
+    environment override never applied. The run was discarded and redone
+    under bash.
+12. **Compose rejected the agent profile on its own (5d).** The agent
+    depends on Postgres from `core`. The scripts start all three profiles.
+
+**Unsupported claims caught before they were committed:**
+- Drafts of these notes said the loop was about 300 lines (it is 355), that
+  each provider was about 150 lines (125–170), that "some providers reject"
+  two user turns in a row (not tested; reworded to what was actually
+  wrong), and that the provider tests use recorded API responses (they use
+  hand-written examples).
+- The live investigation that found the right root cause is reported as one
+  run (n = 1), not as accuracy.
+
+**Verified in CI (GitHub Actions):** not yet. Nothing from this phase is
+pushed. The CI workflow now runs the agent's tests and a live smoke test
+with the fake provider; both pass locally (`make test`, `make lint`,
+`make test-agent-live` with `LLM_PROVIDER=fake`).
+
+### My review
+
+_To fill in: which files I read line by line, what I questioned or changed,
+anything I didn't understand at first and how I resolved it._

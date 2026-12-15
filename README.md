@@ -9,16 +9,18 @@ investigate each alert through read-only tools. The agent must back its
 diagnosis with evidence that code verifies, and an evaluation harness scores it
 against the known root cause of every injected fault.
 
-> **Status: Phase 4 (MCP tool server) done.** The shop runs end to end: five
+> **Status: Phase 5 (incident agent) done.** The shop runs end to end: five
 > services on Redpanda, Postgres and Redis, a load generator and an end-to-end
 > check. Every order can be followed through metrics, traces and logs in
-> Grafana, six tested alerts are delivered to the webhook where the agent will
-> listen, and deploys are recorded. 14 labeled fault scenarios break the shop
-> on purpose, check that each fault had the effect its ground truth claims, and
-> always revert. Eight read-only MCP tools give the coming agent its evidence:
-> metrics, Kafka lag, logs, traces, deploys, the service topology and a search
-> over ten runbooks. The agent and the evals are planned and will be built
-> phase by phase. No eval results exist yet; they will appear here only once
+> Grafana, six tested alerts are delivered by webhook to the agent, and deploys
+> are recorded. 14 labeled fault scenarios break the shop on purpose, check
+> that each fault had the effect its ground truth claims, and always revert.
+> Eight read-only MCP tools give the agent its evidence. The agent groups
+> alerts into incidents, investigates each one with an LLM under step, token
+> and time budgets, and stores a structured diagnosis whose cited evidence code
+> checks against the tool outputs. One live run on a held fault found its
+> labeled root cause; that is a demonstration, not an accuracy figure. The
+> evals are next. No eval results exist yet; they will appear here only once
 > measured.
 
 ## Target architecture
@@ -92,18 +94,32 @@ make test-mcp-live      # call every tool over HTTP; check the database roles an
 make index-runbooks     # re-embed runbooks/*.md after editing one (only changed sections)
 ```
 
+With the incident agent (128 MiB; 1.8–1.9 GiB in use for `core` + `obs` +
+`agent` under load, `docs/learning/phase-5.md`, ADRs 0011–0013):
+
+```bash
+make up-agent           # also starts the agent on :8086; Alertmanager posts to it
+make test-agent-live    # post a synthetic alert, wait for the stored investigation, check grouping
+make test-agent         # the agent's unit, store and API tests; every model is faked
+```
+
+The agent uses `LLM_PROVIDER` from `.env`: `gemini` (default, free tier,
+`GEMINI_API_KEY`), `anthropic` or `ollama`, or `fake`, which answers from a
+script and needs no key (CI uses it). `GET /incidents` and
+`GET /incidents/{id}` on :8086 show what it found.
+
 Runbook search uses Gemini embeddings when `GEMINI_API_KEY` is set in `.env`,
 and otherwise set `EMBEDDING_PROVIDER=hashing`: a keyword fallback that needs
 no key and finds the right runbook less often (ADR 0010).
 
 Grafana is at http://localhost:3000 (dashboards open read-only without a
 login; the admin password is `GRAFANA_ADMIN_PASSWORD` in `.env`). Prometheus
-is at :9090, Alertmanager at :9093, the MCP server at :8087, all bound to
-127.0.0.1.
+is at :9090, Alertmanager at :9093, the MCP server at :8087 and the agent at
+:8086, all bound to 127.0.0.1.
 
 `make test` runs every service's own test suite (unit, integration and
 contract tests against real Postgres and Redpanda in Testcontainers) and the
-alert rules', the chaos CLI's and the MCP server's unit tests. It doesn't need the stack, and it runs one service
+alert rules', the chaos CLI's, the MCP server's and the agent's tests. It doesn't need the stack, and it runs one service
 at a time to fit in memory.
 `make help` lists every target.
 
@@ -120,6 +136,7 @@ start over from scratch: `docker compose --profile core down -v`.
 | `infra/` | Postgres init scripts and deploy log schema, Redpanda topic setup, Toxiproxy proxies, configs for the collector, Prometheus (with alert rules and their tests), Alertmanager, Loki, Tempo and Grafana (with dashboards) |
 | `chaos/` | Fault injector CLI (Python, `uv`), its tests, and the 14 scenario files with their ground truth |
 | `mcp-observability/` | MCP tool server (Python, `uv`): eight read-only tools, the runbook indexer, and their tests |
+| `agent/` | Incident agent (Python, `uv`): LLM providers, the investigation loop, the evidence verifier, alert grouping, its store and API, and their tests |
 | `runbooks/` | Ten runbooks, one per failure category, indexed for `search_runbooks` |
 | `topology.yaml` | The shop's dependency graph, served by `get_service_topology` |
 | `scripts/` | Smoke tests for the stack, observability, alerting, deploys and chaos wiring; end-to-end check; `deploy.sh`; shared helpers |
@@ -127,7 +144,7 @@ start over from scratch: `docker compose --profile core down -v`.
 | `docs/RESOURCES.md` | Memory budget per container, with measured numbers |
 | `docs/learning/` | Interview-style notes written after each phase |
 
-Planned directories (`agent/`, `evals/`, `console/`) are created in the
+Planned directories (`evals/`, `console/`) are created in the
 phase that fills them.
 
 ## Build plan
@@ -139,7 +156,7 @@ phase that fills them.
 | 2 | Observability: OTel, Prometheus, Loki, Tempo, Grafana, alerts, deploy log | done |
 | 3 | Fault injector: 14 labeled scenarios, checked runs, automatic revert | done |
 | 4 | MCP tool server: read-only tools, runbooks, pgvector RAG | done |
-| 5 | Incident agent: loop, guardrails, providers, evidence verification | planned |
+| 5 | Incident agent: loop, guardrails, providers, evidence verification | done |
 | 6 | Evaluation harness: live + replay, variants V0–V3, `EVALS.md` | planned |
 | 7 | Console + human-in-the-loop executor | planned |
 | 8 | Polish, ADRs, demo, optional deploy | planned |

@@ -279,10 +279,67 @@ What this says:
   host's swap didn't stall the VM, unlike the first full chaos run in
   Phase 3.
 
+## Phase 5: `core` + `obs` + `agent` with a held fault and a live investigation (measured)
+
+Measured 2026-12-15 on the same laptop and OrbStack VM, with Redpanda's new
+limit (576 MiB, `--memory=384M`; it was 768 MiB and 512M) and the agent at
+128 MiB. The stack was started with `make up-agent`. The method:
+- k6 at 2 orders/s for the whole run;
+- after one minute, `chaos inject provider-errors` (the payment provider fails
+  50% of charges) was left on until the agent had finished investigating;
+- that took 384 s from the injection: Prometheus' 2-minute `for:`,
+  Alertmanager's grouping, the agent's 30 s settle, then a 50 s investigation
+  with Gemini (9 model steps, 8 tool calls);
+- then `chaos revert`;
+- `docker stats` for every container every 20 s (18 samples), and each
+  cgroup read for swap, OOM kills, anonymous memory and peak at the end.
+
+| Container | `mem_limit` | Measured | Anonymous memory after the run | cgroup peak since start | Notes |
+|---|---|---|---|---|---|
+| payment-service | 448 MiB | 362–366 MiB | 365 MiB | 403 MiB | |
+| order-service | 384 MiB | 276–285 MiB | 275 MiB | 384 MiB | |
+| grafana | 320 MiB | 240–249 MiB | 235 MiB | 320 MiB | |
+| **redpanda** | **576 MiB** | **148–157 MiB** | **145 MiB** | **400 MiB** | lowered in this phase; see below |
+| tempo | 256 MiB | 119–156 MiB | 143 MiB | 219 MiB | |
+| loki | 192 MiB | 65–113 MiB | 96 MiB | 192 MiB | |
+| postgres | 256 MiB | 95–105 MiB | 30 MiB | 160 MiB | now also hosts the agent's database |
+| otel-collector | 160 MiB | 82–91 MiB | 84 MiB | 160 MiB | |
+| **agent** | **128 MiB** | **64–76 MiB** | **71 MiB** | **109 MiB** | new in this phase; one investigation during the run |
+| prometheus | 256 MiB | 62–73 MiB | 57 MiB | 134 MiB | |
+| mcp-observability | 96 MiB | 61–71 MiB | 61 MiB | 96 MiB | |
+| inventory-service | 128 MiB | 58–70 MiB | 58 MiB | 114 MiB | |
+| notification-service | 96 MiB | 53–64 MiB | 53 MiB | 96 MiB | |
+| payment-provider-sim | 96 MiB | 34–44 MiB | 33 MiB | 76 MiB | |
+| load-generator (k6) | 64 MiB | 14–27 MiB | — | — | only during the run |
+| alertmanager | 48 MiB | 14–20 MiB | 13 MiB | 48 MiB | |
+| redis | 64 MiB | 5–9 MiB | 5 MiB | 25 MiB | |
+| **Total** | **3,504 MiB** long-running, 3,568 with k6 | **1,810–1,898 MiB** | | | sum of the 17 running containers in each sample |
+
+Every container: 0 bytes of swap, 0 OOM kills.
+
+What this says:
+
+- **The budget fits again.** With the agent, `core` + `obs` + `agent` would
+  have been 3,696 MiB of long-running limits. Lowering Redpanda by 192 MiB
+  brings it to 3,504 MiB, and to 3,568 MiB with k6: under 3.5 GiB
+  (3,584 MiB). These are sums of limits; what was in use is 1.8–1.9 GiB.
+- **Redpanda after the cut** used 148–157 MiB, with 145 MiB anonymous. Its
+  cgroup peak of 400 MiB includes page cache (Phase 4: 350 MiB at the old
+  limit). It never came near 576 MiB, but this was one 9-minute run at
+  2 orders/s, not a soak test.
+- **The agent** idles at about 64 MiB. It reached 76 MiB in `docker stats`
+  during the investigation and a cgroup peak of 109 MiB (page cache
+  included; 71 MiB anonymous afterwards). That leaves 19 MiB under the limit
+  at the peak. A second earlier run on the same container (the provider-errors
+  `chaos run`, 225 s, no investigation) measured 64–65 MiB with an 84 MiB peak.
+- **The Mac.** macOS reported 4.1–4.2 GiB of its 5 GiB swap file in use
+  throughout (`sysctl vm.swapusage`), with other applications open. The
+  per-minute swap-in rate was not recorded this time.
+
 ## Planned budget for later phases (not measured yet)
 
 These are planning limits, replaced by measurements as each phase lands.
-Phases 1–4 have landed; their rows point to the measured tables.
+Phases 1–5 have landed; their rows point to the measured tables.
 
 | Profile | Containers | Planned limits |
 |---|---|---|
@@ -290,12 +347,20 @@ Phases 1–4 have landed; their rows point to the measured tables.
 | obs (Phase 2) | measured above | 1,232 MiB (1.2 GiB) |
 | chaos (Phase 3) | measured above | 32 MiB (Toxiproxy; the injector runs on the host), and k6 during runs |
 | agent (Phase 4) | measured above | 96 MiB (MCP server), and the 96 MiB indexer job while it runs |
-| agent (Phases 5–7) | the agent, console | not planned yet; Phase 5 proposes it |
+| agent (Phase 5) | measured above | 128 MiB (the agent), paid for by Redpanda's 768 → 576 MiB |
+| agent (Phase 7) | the console | not planned yet; Phase 7 proposes it |
 
-With `chaos` on top of `core` + `obs`, the long-running containers come to
-3,504 MiB (3.42 GiB) of limits, and 3,568 MiB while k6 runs, just inside the
-per-task budget. With `agent` instead of `chaos`, the long-running limits are
-3,568 MiB, and 3,632 MiB while k6 runs (see Phase 4). All four profiles
-together, with k6, would be 3,664 MiB; Phases 5 and 6 decide which profiles
-run together for live evals. If a measurement breaks the budget, the fix is proposed and agreed
-before anything changes.
+Since Phase 5 lowered Redpanda to 576 MiB, the sums of limits are:
+
+| Profiles | Long-running | With k6 |
+|---|---|---|
+| `core` + `obs` + `chaos` | 3,312 MiB | 3,376 MiB |
+| `core` + `obs` + `agent` | 3,504 MiB | 3,568 MiB |
+| all four | 3,536 MiB | **3,600 MiB**, 16 MiB over the 3,584 MiB budget |
+
+Short jobs (`redpanda-init`, the runbook indexer) are not in these sums: they
+exit before anything else is busy. The Phase 6 eval runner needs `chaos` and
+`agent` together, so Phase 6 must propose how to fit them, for example
+stopping Grafana during live eval runs (−320 MiB, 3,280 MiB with k6). If a
+measurement breaks the budget, the fix is proposed and agreed before anything
+changes.
