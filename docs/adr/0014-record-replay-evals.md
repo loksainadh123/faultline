@@ -58,7 +58,8 @@ laptop time and quota, and no two runs would see the same incident.
 - Replay is only as good as the recording. A variant that asks a question the
   live run didn't (a log search for an unusual text, a trace id) gets an
   error the live stack would not have given. The miss rate is in every
-  report; free-text runbook queries are the likely weak spot.
+  report. Free-text runbook queries turned out to be most of the misses;
+  ADR 0015 works those out from a snapshot of the runbook index instead.
 - Live time to diagnosis exists only for the variants run live. Replayed
   runs report how long the model took, not how long detection took.
 - Fixtures carry real log lines, so the secret scanner sees them. Consumers

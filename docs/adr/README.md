@@ -20,3 +20,4 @@ supersedes it.
 | [0012](0012-llm-providers.md) | LLM providers: one interface over the providers' REST APIs, Gemini by default | Accepted |
 | [0013](0013-evidence-verification.md) | Evidence verification: cited ids must exist and quoted values must appear | Accepted |
 | [0014](0014-record-replay-evals.md) | Evals: record incidents live, score agent variants in replay | Accepted |
+| [0015](0015-compute-runbook-search-in-replay.md) | Replay works out runbook searches from an index snapshot | Accepted |
