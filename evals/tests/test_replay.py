@@ -6,10 +6,12 @@ from incident_agent.diagnosis import SUBMIT_TOOL
 from incident_agent.llm.base import LLMProvider, Message, ModelTurn
 from incident_agent.llm.fake import FakeProvider, calls
 from incident_agent.loop import Budget
+from incident_agent.tools import ToolServerError
 
 from evals.fixture import Fixture
 from evals.replay import ProviderFailedError, Session, replay_all, replay_one
 from evals.report import Report
+from evals.tools import ReplayTools
 from evals.variants import VARIANTS
 
 from conftest import Broken, cite_breaker_and_submit, make_fixture
@@ -97,6 +99,19 @@ async def test_a_provider_failure_stops_the_session_without_scoring(fixture: Fix
     broken: LLMProvider = Broken()
     s = Session(SERVICES, Budget(), {}, lambda: broken)
     with pytest.raises(ProviderFailedError, match="quota"):
+        await replay_one(fixture, VARIANTS["V3"], 1, s)
+
+
+async def test_a_failed_runbook_embedding_stops_the_session_without_scoring(
+    fixture: Fixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fail(self: ReplayTools, name: str, arguments: Any) -> Any:
+        self.failure = "could not embed a runbook question: quota"
+        raise ToolServerError(self.failure)
+
+    monkeypatch.setattr(ReplayTools, "call", fail)
+    s, _ = session(cite_breaker_and_submit())
+    with pytest.raises(ProviderFailedError, match="could not embed"):
         await replay_one(fixture, VARIANTS["V3"], 1, s)
 
 

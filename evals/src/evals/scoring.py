@@ -68,6 +68,8 @@ class Result(BaseModel):
     duration_s: float
     replay_exact: int | None = None
     replay_closest: int | None = None
+    # Runbook searches answered from the index snapshot; None in reports made before it.
+    replay_computed: int | None = None
     replay_missed: int | None = None
     # Each missed call as "<tool> <arguments as JSON>", to see what a recording lacks.
     replay_missed_calls: list[str] = []
@@ -163,6 +165,7 @@ def score(
         duration_s=investigation.duration_s,
         replay_exact=replay.exact if replay else None,
         replay_closest=replay.closest if replay else None,
+        replay_computed=replay.computed if replay else None,
         replay_missed=len(replay.missed) if replay else None,
         replay_missed_calls=list(replay.missed) if replay else [],
     )
@@ -212,6 +215,8 @@ class Summary(BaseModel):
     cost_mean_usd: float | None
     replay_calls: int
     replay_missed: int
+    # None when no replayed run counted computed answers (reports made before ADR 0015).
+    replay_computed: int | None
     from_alert_median_s: float | None
     from_alert_p90_s: float | None
     from_injection_median_s: float | None
@@ -256,10 +261,18 @@ def summarize(results: Iterable[Result]) -> Summary:
         # Only when every run's model has a known price: a partial mean would mislead.
         cost_mean_usd=statistics.fmean(costs) if runs and len(costs) == len(runs) else None,
         replay_calls=sum(
-            (r.replay_exact or 0) + (r.replay_closest or 0) + (r.replay_missed or 0)
+            (r.replay_exact or 0)
+            + (r.replay_closest or 0)
+            + (r.replay_computed or 0)
+            + (r.replay_missed or 0)
             for r in replayed
         ),
         replay_missed=sum(r.replay_missed or 0 for r in replayed),
+        replay_computed=(
+            sum(r.replay_computed or 0 for r in replayed)
+            if any(r.replay_computed is not None for r in replayed)
+            else None
+        ),
         from_alert_median_s=from_alert[0],
         from_alert_p90_s=from_alert[1],
         from_injection_median_s=from_injection[0],

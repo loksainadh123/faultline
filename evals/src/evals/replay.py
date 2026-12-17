@@ -15,6 +15,7 @@ from incident_agent.loop import Budget, Investigator
 
 from evals.fixture import Fixture
 from evals.report import Report
+from evals.runbooks import RunbookSearch
 from evals.scoring import Prices, Result, score
 from evals.tools import ReplayTools, Restricted
 from evals.variants import Variant
@@ -52,10 +53,12 @@ class Session:
     # A provider for the next investigation: the same one each time for a real model
     # (one rate limiter for the session), a fresh script for the fake one.
     new_provider: Callable[[], LLMProvider]
+    # Answers runbook searches the recording lacks; None leaves them as misses.
+    runbooks: RunbookSearch | None = None
 
 
 async def replay_one(fixture: Fixture, variant: Variant, repeat: int, session: Session) -> Result:
-    replay = ReplayTools(fixture)
+    replay = ReplayTools(fixture, session.runbooks)
     available = [tool.name for tool in fixture.tools]
     provider = Watched(session.new_provider())
     investigator = Investigator(
@@ -69,6 +72,8 @@ async def replay_one(fixture: Fixture, variant: Variant, repeat: int, session: S
     investigation = await investigator.investigate(describe(fixture.alert_models()))
     if provider.error is not None:
         raise ProviderFailedError(str(provider.error))
+    if replay.failure is not None:
+        raise ProviderFailedError(replay.failure)
     return score(
         investigation,
         fixture.ground_truth,
@@ -115,7 +120,7 @@ def _line(r: Result) -> str:
     return (
         f"{r.run_id} {r.variant}#{r.repeat}: {verdict} ({answer}); {r.steps} steps, "
         f"{r.tool_calls} tool calls, {r.input_tokens + r.output_tokens} tokens, "
-        f"{r.replay_missed} replay misses"
+        f"{r.replay_computed} computed runbook searches, {r.replay_missed} replay misses"
     )
 
 

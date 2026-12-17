@@ -6,6 +6,7 @@ requires-python = ">=3.12"
 dependencies = [
     "faultline-chaos",
     "incident-agent",
+    "mcp-observability",
     "pydantic>=2.14.4",
     "pyyaml>=6.0.4",
 ]
@@ -17,6 +18,8 @@ evals = "evals.cli:main"
 # The harness drives the real agent and the real fault injector, not copies of them.
 faultline-chaos = { path = "../chaos", editable = true }
 incident-agent = { path = "../agent", editable = true }
+# Replay ranks runbook sections with the server's own embedder and result model (ADR 0015).
+mcp-observability = { path = "../mcp-observability", editable = true }
 
 [build-system]
 requires = ["uv_build>=0.13.15,<0.14.0"]

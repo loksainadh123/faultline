@@ -456,6 +456,7 @@ source = { editable = "." }
 dependencies = [
     { name = "faultline-chaos" },
     { name = "incident-agent" },
+    { name = "mcp-observability" },
     { name = "pydantic" },
     { name = "pyyaml" },
 ]
@@ -473,6 +474,7 @@ dev = [
 requires-dist = [
     { name = "faultline-chaos", editable = "../chaos" },
     { name = "incident-agent", editable = "../agent" },
+    { name = "mcp-observability", editable = "../mcp-observability" },
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "pyyaml", specifier = ">=6.0.4" },
 ]
@@ -771,6 +773,39 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/9d/8d/e0d339616f4810e9051d4aba6887afab289ab1f81875fe908b606cdfd0e3/mcp-2.3.0.tar.gz", hash = "sha256:8b147a50441cf059dc88c684e0aeed3687f0aa0f39c6cde7b90330effd2b34d8", size = 4171955, upload-time = "2026-10-02T22:06:56.091Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/20/d7/4a2878f128df729db3ca04e71bfce26405cc2e0c9ebe19c592feeb4c61b9/mcp-2.3.0-py3-none-any.whl", hash = "sha256:dd0c44c089d16453e8ae31a3877a0054d7a2314caaa81f5e0541b9b1734b2377", size = 368664, upload-time = "2026-10-02T22:06:52.119Z" },
+]
+
+[[package]]
+name = "mcp-observability"
+version = "0.1.0"
+source = { editable = "../mcp-observability" }
+dependencies = [
+    { name = "httpx" },
+    { name = "mcp" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "pydantic" },
+    { name = "pyyaml" },
+    { name = "uvicorn" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "httpx", specifier = ">=0.29.0" },
+    { name = "mcp", specifier = ">=2.3.0" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.3.10" },
+    { name = "pydantic", specifier = ">=2.14.4" },
+    { name = "pyyaml", specifier = ">=6.0.4" },
+    { name = "uvicorn", specifier = ">=0.57.0" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "mypy", specifier = ">=2.4.1" },
+    { name = "pytest", specifier = ">=9.2.0" },
+    { name = "pytest-asyncio", specifier = ">=1.5.0" },
+    { name = "pytest-cov", specifier = ">=7.1.0" },
+    { name = "ruff", specifier = ">=0.17.7" },
+    { name = "testcontainers", specifier = ">=4.15.0" },
 ]
 
 [[package]]

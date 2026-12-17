@@ -5,6 +5,9 @@ from typing import Any
 
 import pytest
 from incident_agent.config import Settings
+from incident_agent.diagnosis import SUBMIT_TOOL
+from incident_agent.llm.fake import FakeProvider, calls
+from mcp_observability.embeddings import HashingEmbedder
 
 from evals import cli
 from evals.cli import ROOT, main
@@ -12,9 +15,25 @@ from evals.fixture import save_fixture
 from evals.report import Report, git_commit, load_report, render, report_path, save_report
 from evals.scoring import Result
 
-from conftest import Broken, make_fixture
+from conftest import Broken, make_fixture, recorded
 
 CREATED = datetime(2026, 12, 15, 9, 30, tzinfo=UTC)
+GUESS = [
+    calls(
+        (
+            SUBMIT_TOOL,
+            {
+                "root_cause_service": "payment-service",
+                "category": "resource_exhaustion",
+                "confidence": 0.3,
+                "summary": "A guess.",
+                "evidence": [],
+                "suggested_action": "Look.",
+                "needs_human": True,
+            },
+        )
+    )
+]
 
 
 def result(**changes: Any) -> Result:
@@ -54,6 +73,7 @@ def result(**changes: Any) -> Result:
         "duration_s": 20.0,
         "replay_exact": 3,
         "replay_closest": 0,
+        "replay_computed": 0,
         "replay_missed": 0,
     }
     data.update(changes)
@@ -141,7 +161,15 @@ def test_render_tables_and_failures() -> None:
     assert "1/2 evidence unverified" in text
     assert "named the red herring; flagged for a human" in text
     assert "no diagnosis within 300s \\| budget" in text
-    assert "| 2/8 |" in text  # V3 replay misses: 2 of the 3 + 5 calls
+    assert "| 2/8 | 0/8 |" in text  # V3 replay misses: 2 of the 3 + 5 calls; none computed
+
+
+def test_computed_runbook_searches() -> None:
+    text = render([report([result(replay_exact=2, replay_computed=3)])], ["r.json"])
+    assert "| 0/5 | 3/5 |" in text
+    # A replay made before runbook searches were computed has no such count.
+    old = render([report([result(replay_computed=None)])], ["r.json"])
+    assert "| 0/3 | – |" in old
 
 
 def test_render_when_nothing_failed() -> None:
@@ -218,6 +246,60 @@ def test_cli_stops_on_a_provider_failure(
     assert "Continue later with --resume" in capsys.readouterr().err
     (path,) = (tmp_path / "r").glob("*.json")
     assert load_report(path).results == []
+
+
+def test_index_runbooks_builds_keeps_and_checks_the_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "_embedder", lambda key: HashingEmbedder())
+    fixtures = tmp_path / "fixtures"
+    save_fixture(make_fixture(), fixtures / "f.json")
+    args = ["index-runbooks", "--fixtures", str(fixtures), "--runbook-index", str(tmp_path / "ix")]
+    assert main(args) == 0
+    out = capsys.readouterr().out
+    assert "embedded 70 runbook sections" in out and "recorded runbook searches: 0" in out
+    assert main(args) == 0
+    assert "matches every runbook section; kept" in capsys.readouterr().out
+
+    # A recording the snapshot does not reproduce fails the check.
+    wrong = recorded(
+        "search_runbooks", {"query": "consumer lag"}, '{"tool_call_id":"tc_1","hits":[]}'
+    )
+    save_fixture(make_fixture(calls=[wrong]), fixtures / "g.json")
+    assert main(args) == 1
+    assert "differs:" in capsys.readouterr().out
+    assert (tmp_path / "ix" / "queries.json").exists()
+
+    # A real model's replay embeds a new question and adds it to the cache.
+    def provider() -> FakeProvider:
+        return FakeProvider([calls(("search_runbooks", {"query": "pool exhausted"})), *GUESS])
+
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    monkeypatch.setattr(cli, "_providers", lambda settings: provider)
+    replay = ["replay", "--fixtures", str(fixtures), "--reports", str(tmp_path / "r")]
+    assert main([*replay, "--variants", "V3", "--runbook-index", str(tmp_path / "ix")]) == 0
+    out = capsys.readouterr().out
+    assert "1 computed runbook searches" in out and "1 new runbook questions added" in out
+    queries = json.loads((tmp_path / "ix" / "queries.json").read_text())
+    assert "pool exhausted" in queries["vectors"]
+
+
+def test_index_runbooks_and_replay_need_their_inputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    assert main(["index-runbooks", "--runbook-index", str(tmp_path)]) == 2
+    assert "needs GEMINI_API_KEY" in capsys.readouterr().err
+    save_fixture(make_fixture(), tmp_path / "fixtures/f.json")
+    replay = ["replay", "--fixtures", str(tmp_path / "fixtures"), "--provider", "fake"]
+    assert main([*replay, "--runbook-index", str(tmp_path / "none")]) == 2
+    assert "no runbook index" in capsys.readouterr().err
+
+
+def test_without_a_key_new_runbook_questions_stay_misses() -> None:
+    assert cli._embedder("") is None
+    embedder = cli._embedder("test-" + "k" * 8)
+    assert embedder is not None and embedder.model == "gemini-embedding-2/768"
 
 
 def test_a_real_provider_is_built_once_and_shared(monkeypatch: pytest.MonkeyPatch) -> None:

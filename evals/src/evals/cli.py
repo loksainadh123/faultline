@@ -1,5 +1,6 @@
 """`evals live` records incidents from the running stack, `evals replay` scores agent
-variants on recorded incidents, and `evals report` writes EVALS.md.
+variants on recorded incidents, `evals report` writes EVALS.md, and `evals
+index-runbooks` snapshots the runbook index that replay ranks runbook searches with.
 
 Model settings (LLM_PROVIDER, LLM_MODEL, the API keys, the budgets) come from the same
 environment variables as the agent's, so a replay runs the agent as configured.
@@ -24,6 +25,9 @@ from incident_agent.llm.fake import FakeProvider
 from incident_agent.smoke import smoke_script
 from incident_agent.tools import McpTools
 from incident_agent.topology import load_topology
+from mcp_observability.embeddings import Embedder, make_embedder
+from mcp_observability.errors import ToolCallError
+from mcp_observability.runbooks import load as load_runbooks
 from pydantic import ValidationError
 
 from evals.fixture import find_fixtures, load_fixture
@@ -38,11 +42,27 @@ from evals.report import (
     report_path,
     save_report,
 )
+from evals.runbooks import (
+    EmbeddingFailedError,
+    RunbookIndexError,
+    RunbookSearch,
+    build_index,
+    compare_with_recordings,
+    load_cache,
+    load_index,
+    save_index,
+    stale_sections,
+)
 from evals.scoring import Result, load_prices
 from evals.variants import VARIANTS, Variant, parse_variants
 
 ROOT = Path(__file__).resolve().parents[3]
 EVALS = ROOT / "evals"
+RUNBOOKS = ROOT / "runbooks"
+# Not under fixtures/: everything there is read as a recorded incident.
+RUNBOOK_INDEX = EVALS / "runbook-index"
+# Client-side cap on embedding requests, as the MCP server's default.
+EMBEDDING_REQUESTS_PER_MINUTE = 30
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -52,10 +72,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _live(args)
         if args.command == "replay":
             return asyncio.run(_replay(args))
+        if args.command == "index-runbooks":
+            return asyncio.run(_index_runbooks(args))
         return _report(args)
     # LLMError here is a provider that cannot be built (a missing key, say); one that
     # fails mid-session is handled where the session runs.
-    except (ValueError, ValidationError, OSError, LLMError, ScenarioError) as exc:
+    except (
+        ValueError,
+        ValidationError,
+        OSError,
+        LLMError,
+        ScenarioError,
+        RunbookIndexError,
+        ToolCallError,
+        EmbeddingFailedError,
+    ) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
@@ -81,6 +112,13 @@ def _parser() -> argparse.ArgumentParser:
     replay.add_argument("--provider", help="override LLM_PROVIDER (fake needs no key)")
     replay.add_argument("--resume", type=Path, help="a report to continue")
     replay.add_argument("--reports", type=Path, default=EVALS / "reports")
+    replay.add_argument("--runbook-index", type=Path, default=RUNBOOK_INDEX)
+    index = commands.add_parser(
+        "index-runbooks",
+        help="snapshot the runbook index for replay and check it against recorded searches",
+    )
+    index.add_argument("--fixtures", type=Path, default=EVALS / "fixtures")
+    index.add_argument("--runbook-index", type=Path, default=RUNBOOK_INDEX)
     report = commands.add_parser("report", help="write EVALS.md from reports")
     report.add_argument("reports", type=Path, nargs="+")
     report.add_argument("--out", type=Path, default=ROOT / "EVALS.md")
@@ -179,6 +217,12 @@ async def _replay(args: argparse.Namespace) -> int:
     fixtures = [load_fixture(path) for path in paths]
     new_provider = _providers(settings)
     probe = new_provider()
+    # Only a real model's session embeds new questions: the fake one must run without a
+    # key and must not add its scripted questions to the committed cache.
+    runbooks = _runbook_search(
+        args.runbook_index,
+        None if settings.llm_provider == "fake" else _embedder(settings.gemini_api_key),
+    )
     report, path = _start_report(
         args.resume, args.reports, "replay", probe, variants, fixture_names(paths, ROOT)
     )
@@ -187,17 +231,23 @@ async def _replay(args: argparse.Namespace) -> int:
         f"{probe.name}/{probe.model}; results go to {path}",
         flush=True,
     )
+
+    def save(r: Report) -> None:
+        save_report(r, path)
+        runbooks.save_cache()
+
     try:
         ran = await replay_all(
             fixtures,
             variants,
             args.repeats,
-            _session(settings, new_provider),
+            _session(settings, new_provider, runbooks),
             report,
-            lambda r: save_report(r, path),
+            save,
             lambda line: print(line, flush=True),
         )
     except ProviderFailedError as exc:
+        runbooks.save_cache()
         print(
             f"stopped: the model provider failed ({exc}); nothing was scored for that run. "
             f"Continue later with --resume {path}",
@@ -205,7 +255,66 @@ async def _replay(args: argparse.Namespace) -> int:
         )
         return 1
     print(f"done: {ran} new runs, {len(report.results)} in {path}")
+    if runbooks.embedded:
+        print(f"{runbooks.embedded} new runbook questions added to {args.runbook_index}")
     return 0
+
+
+def _embedder(api_key: str) -> Embedder | None:
+    """Gemini's embedder, or None without a key (a new runbook question is then a miss)."""
+    if not api_key:
+        return None
+    return make_embedder(
+        "gemini",
+        api_key,
+        requests_per_minute=EMBEDDING_REQUESTS_PER_MINUTE,
+        timeout_s=10.0,
+        # Rides out a per-minute limit; a spent daily quota stops the session instead.
+        max_attempts=4,
+        max_wait_s=120.0,
+    )
+
+
+def _runbook_search(directory: Path, embedder: Embedder | None) -> RunbookSearch:
+    index_path = directory / "index.json"
+    if not index_path.exists():
+        raise ValueError(f"no runbook index at {index_path}; run make eval-index-runbooks")
+    index = load_index(index_path)
+    queries = directory / "queries.json"
+    return RunbookSearch(
+        index, load_runbooks(RUNBOOKS), load_cache(queries, index.model), queries, embedder
+    )
+
+
+async def _index_runbooks(args: argparse.Namespace) -> int:
+    embedder = _embedder(Settings.from_env().gemini_api_key)
+    if embedder is None:
+        raise ValueError("indexing runbooks needs GEMINI_API_KEY (the live index's embedder)")
+    chunks = load_runbooks(RUNBOOKS)
+    index_path = args.runbook_index / "index.json"
+    # An index that still matches every runbook is kept: re-embedding the same text
+    # could shift the vectors a little and change answers between replays.
+    current = load_index(index_path) if index_path.exists() else None
+    if current is None or current.model != embedder.model or stale_sections(current, chunks):
+        index = build_index(chunks, await embedder.embed_documents(chunks), embedder.model)
+        save_index(index, index_path)
+        print(f"embedded {len(chunks)} runbook sections into {index_path}")
+    else:
+        index = current
+        print(f"{index_path} matches every runbook section; kept")
+    search = _runbook_search(args.runbook_index, embedder)
+    calls = [call for path in find_fixtures(args.fixtures) for call in load_fixture(path).calls]
+    agreement = await compare_with_recordings(search, calls)
+    search.save_cache()
+    print(
+        f"recorded runbook searches: {agreement.calls}; same sections in the same order: "
+        f"{agreement.same_order}; identical results: {agreement.same_content}; largest score "
+        f"difference: {agreement.max_score_difference:.3f}; new questions embedded: "
+        f"{search.embedded}"
+    )
+    for line in agreement.differing:
+        print(f"  differs: {line}")
+    return 0 if not agreement.differing else 1
 
 
 def _settings(provider: str | None) -> Settings:
@@ -213,12 +322,17 @@ def _settings(provider: str | None) -> Settings:
     return settings.model_copy(update={"llm_provider": provider}) if provider else settings
 
 
-def _session(settings: Settings, new_provider: Callable[[], LLMProvider]) -> Session:
+def _session(
+    settings: Settings,
+    new_provider: Callable[[], LLMProvider],
+    runbooks: RunbookSearch | None = None,
+) -> Session:
     return Session(
         services=load_topology(ROOT / "topology.yaml").nodes,
         budget=settings.budget(),
         prices=load_prices(EVALS / "prices.yaml"),
         new_provider=new_provider,
+        runbooks=runbooks,
     )
 
 

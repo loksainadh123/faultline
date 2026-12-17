@@ -80,7 +80,9 @@ How to read these numbers:
   anywhere in it. Times are medians and nearest-rank p90s of measured values.
 - **Replay misses**: tool calls a replayed variant made that were not in the recording;
   it got an error result instead. A high miss rate makes a replayed score less like a
-  live one.
+  live one. **Computed**: runbook searches the recording lacked, answered by ranking a
+  snapshot of the runbook index as the live tool does (ADR 0015); "–" for replays made
+  before that existed.
 - Estimated cost uses list prices from `evals/prices.yaml`; the free tier costs nothing.
 """
 
@@ -134,14 +136,14 @@ def _mode_section(mode: str, results: list[Result], reports: list[Report]) -> li
     out += [
         "",
         "| Variant | Investigation time (median / p90) | Tool calls per incident "
-        "| Tokens per incident | Est. cost per incident | Replay misses |",
-        "|---|---|---|---|---|---|",
+        "| Tokens per incident | Est. cost per incident | Replay misses | Computed |",
+        "|---|---|---|---|---|---|---|",
     ]
     for v, s in summaries.items():
         out.append(
             f"| {v} | {_seconds(s.duration_median_s)} / {_seconds(s.duration_p90_s)} "
             f"| {_number(s.tool_calls_mean, 1)} | {_number(s.tokens_mean, 0)} "
-            f"| {_cost(s.cost_mean_usd)} | {_misses(s)} |"
+            f"| {_cost(s.cost_mean_usd)} | {_misses(s)} | {_computed(s)} |"
         )
     if any(s.from_alert_median_s is not None for s in summaries.values()):
         out += [
@@ -262,6 +264,12 @@ def _misses(summary: Summary) -> str:
     if not summary.replay_calls:
         return "–"
     return f"{summary.replay_missed}/{summary.replay_calls}"
+
+
+def _computed(summary: Summary) -> str:
+    if not summary.replay_calls or summary.replay_computed is None:
+        return "–"
+    return f"{summary.replay_computed}/{summary.replay_calls}"
 
 
 def _cell(text: str, limit: int) -> str:
