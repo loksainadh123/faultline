@@ -126,6 +126,7 @@ def test_render_tables_and_failures() -> None:
                     "alternative": "payment-provider-sim/external_provider_degraded",
                     "evidence_items": 2,
                     "evidence_unverified": 1,
+                    "quotes_cut": 1,
                 }
             ),
             result(
@@ -158,7 +159,7 @@ def test_render_tables_and_failures() -> None:
     assert "| V3 | 50.0 s / 50.0 s | 260.0 s / 260.0 s |" in text
     assert "| provider-errors | 0/2 | 1/2 |" in text
     assert "alternative right (payment-provider-sim/external_provider_degraded)" in text
-    assert "1/2 evidence unverified" in text
+    assert "1 quote(s) cut to 200 characters; 1/2 evidence unverified" in text
     assert "named the red herring; flagged for a human" in text
     assert "no diagnosis within 300s \\| budget" in text
     assert "| 2/8 | 0/8 |" in text  # V3 replay misses: 2 of the 3 + 5 calls; none computed

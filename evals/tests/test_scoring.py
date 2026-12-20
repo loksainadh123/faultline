@@ -91,6 +91,13 @@ def test_a_right_diagnosis() -> None:
     assert (result.replay_exact, result.replay_closest, result.replay_missed) == (3, 1, 1)
     assert result.replay_missed_calls == ["x"]
     assert result.fell_for_herring is None
+    assert result.quotes_cut == 0
+
+
+def test_cut_quotes_are_carried_into_the_result() -> None:
+    investigation = diagnosed()
+    investigation.quotes_cut = 2
+    assert scored(investigation).quotes_cut == 2
 
 
 def test_the_right_service_with_the_wrong_category_is_not_the_root_cause() -> None:

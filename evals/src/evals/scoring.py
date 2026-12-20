@@ -73,6 +73,8 @@ class Result(BaseModel):
     replay_missed: int | None = None
     # Each missed call as "<tool> <arguments as JSON>", to see what a recording lacks.
     replay_missed_calls: list[str] = []
+    # Evidence quotes cut to the schema's length (ADR 0016); None in reports made before.
+    quotes_cut: int | None = None
     # Live runs only: seconds from injection, and from the first alert, to the diagnosis.
     from_injection_s: float | None = None
     from_alert_s: float | None = None
@@ -168,6 +170,7 @@ def score(
         replay_computed=replay.computed if replay else None,
         replay_missed=len(replay.missed) if replay else None,
         replay_missed_calls=list(replay.missed) if replay else [],
+        quotes_cut=investigation.quotes_cut,
     )
 
 

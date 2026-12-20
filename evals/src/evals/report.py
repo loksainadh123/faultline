@@ -213,6 +213,8 @@ def _failures(results: list[Result]) -> list[str]:
             notes.append("named the red herring")
         if r.needs_human:
             notes.append("flagged for a human")
+        if r.quotes_cut:
+            notes.append(f"{r.quotes_cut} quote(s) cut to 200 characters")
         if r.evidence_unverified:
             notes.append(f"{r.evidence_unverified}/{r.evidence_items} evidence unverified")
         if r.error:
