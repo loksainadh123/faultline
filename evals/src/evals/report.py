@@ -84,6 +84,8 @@ How to read these numbers:
   snapshot of the runbook index as the live tool does (ADR 0015); "–" for replays made
   before that existed.
 - Estimated cost uses list prices from `evals/prices.yaml`; the free tier costs nothing.
+- Reports made with different agent code (a different commit) get sections of their
+  own, so a change to the agent is never averaged into the numbers from before it.
 """
 
 
@@ -98,18 +100,31 @@ def render(reports: Sequence[Report], sources: Sequence[str]) -> str:
         "",
         _METHOD,
     ]
-    by_mode: dict[str, list[Result]] = defaultdict(list)
-    for report in reports:
-        by_mode[report.mode].extend(report.results)
-    for mode in ("live", "replay"):
-        if by_mode[mode]:
-            lines += _mode_section(mode, by_mode[mode], [r for r in reports if r.mode == mode])
+    sections = _sections(reports)
+    for label, group in sections:
+        lines += _section(label, [r for report in group for r in report.results], group)
     lines += _undetected([run for report in reports for run in report.undetected])
-    lines += _failures(list(_ordered([r for rs in by_mode.values() for r in rs])))
+    lines += _failures(sections)
     return "\n".join(lines).rstrip() + "\n"
 
 
-def _mode_section(mode: str, results: list[Result], reports: list[Report]) -> list[str]:
+def _sections(reports: Sequence[Report]) -> list[tuple[str, list[Report]]]:
+    """Reports grouped by mode and commit, live first, then in the order they were made.
+    The label is the mode, plus the commit when one mode has more than one."""
+    groups: dict[tuple[str, str], list[Report]] = defaultdict(list)
+    for report in sorted(reports, key=lambda r: r.created_at):
+        groups[(report.mode, report.git_commit)].append(report)
+    sections = []
+    for mode in ("live", "replay"):
+        keys = [key for key in groups if key[0] == mode]
+        for key in keys:
+            label = mode if len(keys) == 1 else f"{mode} at {key[1]}"
+            sections.append((label, groups[key]))
+    return sections
+
+
+def _section(label: str, results: list[Result], reports: list[Report]) -> list[str]:
+    mode, _, commit = label.partition(" at ")
     variants = _variants(results)
     scenarios = sorted({r.scenario_id for r in results})
     incidents = sorted({r.run_id for r in results})
@@ -118,7 +133,7 @@ def _mode_section(mode: str, results: list[Result], reports: list[Report]) -> li
     commits = sorted({r.git_commit for r in reports})
     summaries = {v: summarize(r for r in results if r.variant == v) for v in variants}
     out = [
-        f"## {mode.capitalize()} runs",
+        f"## {mode.capitalize()} runs" + (f" at commit {commit}" if commit else ""),
         "",
         f"{len(incidents)} recorded incidents from {len(scenarios)} scenarios; "
         f"model {', '.join(models)}; {dates[0]} to {dates[-1]}; commit {', '.join(commits)}.",
@@ -162,7 +177,7 @@ def _mode_section(mode: str, results: list[Result], reports: list[Report]) -> li
             )
     out += [
         "",
-        f"Root cause right, per scenario ({mode}):",
+        f"Root cause right, per scenario ({label}):",
         "",
         "| Scenario | " + " | ".join(variants) + " |",
         "|---|" + "---|" * len(variants),
@@ -191,18 +206,23 @@ def _undetected(run_ids: list[str]) -> list[str]:
     ]
 
 
-def _failures(results: list[Result]) -> list[str]:
-    wrong = [r for r in results if not r.root_cause_correct]
+def _failures(sections: list[tuple[str, list[Report]]]) -> list[str]:
+    wrong = [
+        (label, r)
+        for label, group in sections
+        for r in _ordered(r for report in group for r in report.results)
+        if not r.root_cause_correct
+    ]
     out = ["## Where the agent fails", ""]
     if not wrong:
         return [*out, "Every run found the root cause.", ""]
     out += [
         "Every run that missed the root cause, by variant.",
         "",
-        "| Mode | Variant | Scenario | Answer | Truth | Notes |",
+        "| Runs | Variant | Scenario | Answer | Truth | Notes |",
         "|---|---|---|---|---|---|",
     ]
-    for r in wrong:
+    for label, r in wrong:
         answer = (
             f"{r.root_cause_service} / {r.category}" if r.root_cause_service else "no diagnosis"
         )
@@ -220,7 +240,7 @@ def _failures(results: list[Result]) -> list[str]:
         if r.error:
             notes.append(_cell(r.error, 120))
         out.append(
-            f"| {r.mode} | {r.variant} | {r.scenario_id} | {answer} "
+            f"| {label} | {r.variant} | {r.scenario_id} | {answer} "
             f"| {r.truth_service} / {r.truth_category} | {'; '.join(notes)} |"
         )
     out.append("")
@@ -230,7 +250,7 @@ def _failures(results: list[Result]) -> list[str]:
 def _ordered(results: Iterable[Result]) -> Iterable[Result]:
     order = {name: i for i, name in enumerate(VARIANTS)}
     return sorted(
-        results, key=lambda r: (r.mode, order.get(r.variant, 99), r.scenario_id, r.run_id, r.repeat)
+        results, key=lambda r: (order.get(r.variant, 99), r.scenario_id, r.run_id, r.repeat)
     )
 
 

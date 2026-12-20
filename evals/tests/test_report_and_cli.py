@@ -1,5 +1,5 @@
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -310,3 +310,17 @@ def test_a_real_provider_is_built_once_and_shared(monkeypatch: pytest.MonkeyPatc
     new = cli._providers(settings)
     assert new() is new()
     assert new().name == "gemini"
+
+
+def test_reports_from_different_commits_get_their_own_sections() -> None:
+    before = report([result(**WRONG_V0)])
+    after = report([result(), result(**WRONG_V0)]).model_copy(
+        update={"git_commit": "def5678", "created_at": CREATED + timedelta(days=1)}
+    )
+    text = render([after, before], ["a.json", "b.json"])
+    first = text.index("## Replay runs at commit abc1234")
+    assert first < text.index("## Replay runs at commit def5678")
+    assert "Root cause right, per scenario (replay at def5678):" in text
+    assert "| replay at abc1234 | V0 |" in text and "| replay at def5678 | V0 |" in text
+    # One commit per mode keeps the plain heading.
+    assert "## Replay runs\n" in render([before], ["b.json"])
