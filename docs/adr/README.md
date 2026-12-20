@@ -21,3 +21,4 @@ supersedes it.
 | [0013](0013-evidence-verification.md) | Evidence verification: cited ids must exist and quoted values must appear | Accepted |
 | [0014](0014-record-replay-evals.md) | Evals: record incidents live, score agent variants in replay | Accepted |
 | [0015](0015-compute-runbook-search-in-replay.md) | Replay works out runbook searches from an index snapshot | Accepted |
+| [0016](0016-fix-the-loop-not-the-prompt.md) | After the baseline, fix the loop's mechanics, not the prompt | Accepted |
