@@ -336,10 +336,73 @@ What this says:
   throughout (`sysctl vm.swapusage`), with other applications open. The
   per-minute swap-in rate was not recorded this time.
 
+## Phase 6: `up-eval` (`core` + `obs` + `chaos` + the MCP server) during live evals (measured)
+
+Live evals need the fault injector and the MCP tools together. All four
+profiles would be 3,600 MiB of limits with k6, over the budget. `make up-eval`
+starts `core` + `obs` + `chaos` and only the MCP server from `agent`: the eval
+harness runs the agent itself on the host, so an agent container would only
+investigate the same alerts and spend the same model quota. That is
+3,408 MiB of long-running limits, and 3,472 MiB while k6 runs: under 3.5 GiB
+(3,584 MiB).
+
+Two measurements on the same laptop and OrbStack VM:
+
+**1. The live batch, 2026-12-15.** 27 runs over about 5 hours (the 28th
+was rerun later, after a restart), each a baseline, an injected fault, a live
+V3 investigation, the sweep, then the revert and recovery. `docker stats`
+sampled throughout: 264 samples. The highest total was **2,105 MiB**. The
+largest containers at their highest: payment-service 394 MiB, order-service
+298, grafana 256, redpanda 235, tempo 207, loki 180, postgres 137,
+inventory-service 110. The per-sample file was deleted later
+with the scratch files, so only these figures remain.
+
+**2. A short run, 2026-12-20** (`make up-eval`, then `make chaos
+SCENARIO=provider-errors` with its 2 orders/s of traffic; no model calls).
+`docker stats` every 20 s for the 3 minutes of the run (8 samples), and
+`docker inspect` for OOM kills afterwards.
+
+| Container | `mem_limit` | Measured |
+|---|---|---|
+| payment-service | 448 MiB | 282–326 MiB |
+| grafana | 320 MiB | 259–273 MiB |
+| order-service | 384 MiB | 255–266 MiB |
+| redpanda | 576 MiB | 200–249 MiB |
+| tempo | 256 MiB | 134–168 MiB |
+| postgres | 256 MiB | 47–106 MiB |
+| otel-collector | 160 MiB | 68–89 MiB |
+| inventory-service | 128 MiB | 56–72 MiB |
+| loki | 192 MiB | 42–71 MiB |
+| notification-service | 96 MiB | 55–62 MiB |
+| prometheus | 256 MiB | 55–62 MiB |
+| mcp-observability | 96 MiB | 55–56 MiB |
+| payment-provider-sim | 96 MiB | 33–48 MiB |
+| load (k6) | 64 MiB | 13–21 MiB |
+| toxiproxy | 32 MiB | 8–20 MiB |
+| alertmanager | 48 MiB | 14–17 MiB |
+| redis | 64 MiB | 5–9 MiB |
+| **Total** | **3,472 MiB** with k6 | **1,685–1,812 MiB** |
+
+No container was OOM-killed or restarted; every swap limit equals the memory
+limit.
+
+What this says:
+
+- **The containers fit with room to spare:** at most 2,105 MiB in use over
+  5 hours, against 3,472 MiB of limits.
+- **The Mac is the tighter limit.** During the 5-hour batch, macOS swap grew
+  from 3.5 GB to 8.07 GB (`sysctl vm.swapusage`), and afterwards order-service
+  stayed slow until the stack was restarted (see
+  `docs/learning/phase-6.md`). During the 3-minute run swap went from 6.69 to
+  7.87 GB, with other applications open. Rules for long live batches:
+  restart the stack every few hours, and run memory-leak-inventory last.
+- **Replay needs none of this.** Scoring variants on recorded incidents runs
+  with no containers.
+
 ## Planned budget for later phases (not measured yet)
 
 These are planning limits, replaced by measurements as each phase lands.
-Phases 1–5 have landed; their rows point to the measured tables.
+Phases 1–6 have landed; their rows point to the measured tables.
 
 | Profile | Containers | Planned limits |
 |---|---|---|
@@ -348,6 +411,7 @@ Phases 1–5 have landed; their rows point to the measured tables.
 | chaos (Phase 3) | measured above | 32 MiB (Toxiproxy; the injector runs on the host), and k6 during runs |
 | agent (Phase 4) | measured above | 96 MiB (MCP server), and the 96 MiB indexer job while it runs |
 | agent (Phase 5) | measured above | 128 MiB (the agent), paid for by Redpanda's 768 → 576 MiB |
+| eval (Phase 6) | measured above | `core` + `obs` + `chaos` + the MCP server, no agent container: 3,408 MiB, 3,472 with k6 |
 | agent (Phase 7) | the console | not planned yet; Phase 7 proposes it |
 
 Since Phase 5 lowered Redpanda to 576 MiB, the sums of limits are:

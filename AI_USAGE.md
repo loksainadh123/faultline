@@ -497,3 +497,75 @@ with the fake provider; both pass locally (`make test`, `make lint`,
 
 _To fill in: which files I read line by line, what I questioned or changed,
 anything I didn't understand at first and how I resolved it._
+
+## Phase 6: evaluation harness (2026-12-15 to 2026-12-20)
+
+### AI's account
+
+**What the AI did:** proposed Phase 6 in four slices:
+- 6a: variants, fixtures, replay and scoring, tested with the fake model;
+- 6b: live recording inside the chaos runner, and the first recorded incident;
+- 6c: the live batch, all 14 scenarios twice;
+- 6d: replay of V0–V3, agent fixes, the after-fix replay, docs.
+
+It wrote the `evals/` package (74 tests, 100% coverage), the `hold` hook in
+the chaos runner, the Make targets, the CI smoke replay, ADRs 0014–0016,
+`EVALS.md` (generated) and these notes. It ran the 5-hour live batch, two
+full replays and the after-fix replay, and measured memory for `up-eval`.
+Part of 6d (the baseline replay, computed runbook searches and ADR 0015) ran
+in a second session forked from this one. That session stopped on an access
+error, and this one finished the slice.
+
+**What I decided:**
+- started each slice and approved each plan ("go");
+- after the memory-leak run timed out, told the AI to restart the stack and
+  rerun it;
+- kept the replays on the free tier rather than paying for Gemini to finish
+  them sooner;
+- approved the 6d fix plan: change the loop's mechanics, not the prompt
+  (ADR 0016);
+- approved each push.
+
+**Bugs found in AI-generated code or setup during this phase:**
+
+1. **The gitleaks allowlist hid real secrets (6b).** Limiting the
+   `key=<uuid>` exception to `evals/fixtures/` made gitleaks 8.30.1 skip
+   every file there. Planted fake keys showed it. The path clause was
+   removed; the exception is the regex alone.
+2. **A chunk-cut UUID failed the secret scan (6c).** gitleaks reads large
+   files in chunks. The regex also allows the start of a UUID now, and the
+   planted keys are still caught.
+3. **The batch script stopped on the last scenario (6c).** It read make's
+   exit code 2 as a stop signal. Memory-leak was last anyway, and was rerun
+   after a stack restart.
+4. **A grammar slip in a chaos error (6c):** "no a healthy baseline".
+5. **Replay misses distorted the comparison (6d).** V3 scored 8/28 replayed
+   against 15/28 live, because most of its runbook searches weren't in the
+   recording. Fixed by recomputing them (ADR 0015).
+6. **A network drop would have paused the replay for a day (6d).** The
+   resume script now tells a connection error from a spent quota.
+7. **EVALS.md merged two agent versions (6d).** Replay reports from
+   different commits were averaged into one section. Each commit now gets
+   its own.
+8. **Lint and type errors in the 6d fixes:** an unchecked `zip()` (ruff
+   B905, the code was simplified instead) and two test scripts mypy read as
+   the wrong list type.
+
+**Unsupported claims caught before they were committed:**
+- A draft of the learning notes said a full replay took "about 2.5 days"
+  (an estimate made before it ran). The report files show about 41 hours,
+  and that went in instead.
+- A draft said V1's and V2's intervals "barely overlap". They overlap
+  between 42% and 51%, and the notes say so.
+- The memory figures for Phase 6 are a fresh measurement. The raw samples
+  from the live batch were deleted with the scratch files, so only the peak
+  total and the eight largest containers from that batch are quoted.
+
+**Verified in CI (GitHub Actions):** the commits up to `11a9dcf` passed
+(run 50681833164), including the fake-model replay of all 28 fixtures. The
+commits after it are not pushed yet.
+
+### My review
+
+_To fill in: which files I read line by line, what I questioned or changed,
+anything I didn't understand at first and how I resolved it._
