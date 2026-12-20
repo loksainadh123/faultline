@@ -10,10 +10,14 @@ Guardrails, in the order they act:
   small model can repeat one call until the step budget is gone, and within one
   investigation the data barely changes;
 * every tool result is redacted, cut to `max_result_chars` and fenced as data;
+* in the last `steps_notice` turns before the step budget, each reply says how many
+  are left;
 * when steps, tokens or wall-clock time run out, the model gets one final turn in which
   it can only submit;
-* an invalid submission (or a turn with no tool call) gets one repair request; a
-  second failure ends the investigation as failed, so a human takes over;
+* an evidence quote over the schema's length is cut, not rejected (ADR 0016);
+* an invalid submission, a turn with no tool call, or a final turn without a
+  submission gets one repair request; a second failure ends the investigation as
+  failed, so a human takes over;
 * a hard timeout of `wall_clock_s + final_turn_s` bounds the whole investigation.
 """
 
@@ -30,6 +34,7 @@ from incident_agent.diagnosis import (
     SUBMIT_TOOL,
     Diagnosis,
     InvalidDiagnosisError,
+    clip_quotes,
     parse_diagnosis,
     submit_tool,
 )
@@ -53,6 +58,7 @@ from incident_agent.prompts import (
     frame_tool_result,
     looks_like_injection,
     repair_request,
+    steps_left,
 )
 from incident_agent.redaction import redact, redact_text
 from incident_agent.tools import ToolBackend, ToolServerError
@@ -73,6 +79,8 @@ class Budget:
     final_turn_s: float = 60.0
     max_calls_per_step: int = 4
     max_result_chars: int = 16_000
+    # From this many turns before the step budget, replies say how many are left.
+    steps_notice: int = 3
 
 
 class Outcome(StrEnum):
@@ -119,6 +127,8 @@ class Investigation:
     repair_problems: list[str] = field(default_factory=list)
     # Which budget forced the final turn, if one did: "steps", "tokens" or "wall_clock".
     budget_exhausted: str | None = None
+    # Evidence quotes of the accepted diagnosis cut to the schema's length.
+    quotes_cut: int = 0
     error: str | None = None
     duration_s: float = 0.0
 
@@ -222,8 +232,8 @@ class _Run:
                 if self._accept(turn, submitted[0]):
                     return
             elif self.final_turn:
-                self.fail("the model did not submit a diagnosis in its final turn")
-                return
+                if not self._repair_final_turn(turn):
+                    return
             elif turn.tool_calls:
                 results = [await self._run_tool(call, i) for i, call in enumerate(turn.tool_calls)]
                 self._reply(ToolResults(results))
@@ -250,8 +260,9 @@ class _Run:
 
     def _accept(self, turn: ModelTurn, call: ToolCall) -> bool:
         """Finish with a valid submission; otherwise ask for a repair. True when done."""
+        arguments, cut = clip_quotes(call.arguments)
         try:
-            diagnosis = parse_diagnosis(call.arguments, self.services)
+            diagnosis = parse_diagnosis(arguments, self.services)
         except InvalidDiagnosisError as exc:
             if self.result.repairs >= 1:
                 self.fail(f"the diagnosis was still invalid after a repair: {exc}")
@@ -265,6 +276,9 @@ class _Run:
             ]
             self._reply(ToolResults(results))
             return False
+        if cut:
+            log.warning("cut evidence quotes to the schema's length", extra={"quotes": cut})
+        self.result.quotes_cut = cut
         self._finish(diagnosis)
         return True
 
@@ -277,20 +291,39 @@ class _Run:
         self._reply(UserText(repair_request(problem)))
         return True
 
+    def _repair_final_turn(self, turn: ModelTurn) -> bool:
+        """Ask once more for the submission the final turn did not make; False (and
+        failed) when a repair was already used."""
+        if self.result.repairs >= 1:
+            self.fail("the model did not submit a diagnosis in its final turn")
+            return False
+        self._note_repair("no diagnosis was submitted in the final turn")
+        if turn.tool_calls:
+            # Every call needs a result before the next user text, on every provider.
+            refused = f"not run: the budget is spent, only {SUBMIT_TOOL} can be called"
+            results = [ToolResult(c, refused, is_error=True) for c in turn.tool_calls]
+            self._reply(ToolResults(results, FINAL_TURN))
+        else:
+            self._reply(UserText(FINAL_TURN))
+        return True
+
     def _note_repair(self, problem: str) -> None:
         self.result.repair_problems.append(problem)
         log.warning("asked the model to repair its answer", extra={"problem": problem})
 
     def _reply(self, message: ToolResults | UserText) -> None:
         """Send the next user turn, adding the final-turn notice when a budget is spent."""
-        exhausted = None if self.final_turn else self._exhausted()
+        if self.final_turn:
+            self.messages.append(message)
+            return
+        exhausted = self._exhausted()
+        left = self.budget.max_steps - len(self.result.steps)
         if exhausted:
             self.final_turn = True
             self.result.budget_exhausted = exhausted
-            if isinstance(message, ToolResults):
-                message = ToolResults(message.results, FINAL_TURN)
-            else:
-                message = UserText(f"{message.text}\n\n{FINAL_TURN}")
+            message = _with_notice(message, FINAL_TURN)
+        elif left <= self.budget.steps_notice:
+            message = _with_notice(message, steps_left(left))
         self.messages.append(message)
 
     def _exhausted(self) -> str | None:
@@ -361,6 +394,14 @@ class _Run:
         self.result.outcome = Outcome.FAILED
         self.result.error = redact_text(error)
         self.result.diagnosis = None
+
+
+def _with_notice(message: ToolResults | UserText, notice: str) -> ToolResults | UserText:
+    """`message` with `notice` after it, in the same user turn."""
+    if isinstance(message, ToolResults):
+        text = f"{message.text}\n\n{notice}" if message.text else notice
+        return ToolResults(message.results, text)
+    return UserText(f"{message.text}\n\n{notice}")
 
 
 def _ms(seconds: float) -> float:

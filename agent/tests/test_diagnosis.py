@@ -6,9 +6,11 @@ from typing import Any
 import pytest
 
 from incident_agent.diagnosis import (
+    MAX_QUOTE_CHARS,
     SUBMIT_TOOL,
     Category,
     InvalidDiagnosisError,
+    clip_quotes,
     parse_diagnosis,
     submit_tool,
 )
@@ -102,3 +104,33 @@ def test_an_alternative_equal_to_the_answer_is_dropped() -> None:
     assert parse_diagnosis(valid(alternative=same), SERVICES).alternative is None
     other = {"service": "redis", "category": "capacity"}
     assert parse_diagnosis(valid(alternative=other), SERVICES).alternative is not None
+
+
+def test_quotes_over_the_limit_are_cut_and_counted() -> None:
+    long = "x" * (MAX_QUOTE_CHARS + 50)
+    evidence = [
+        {"tool_call_id": "tc_1", "observation": "a", "quotes": [long, "short", long]},
+        {"tool_call_id": "tc_2", "observation": "b", "quotes": ["fine"]},
+    ]
+    arguments, cut = clip_quotes(valid(evidence=evidence))
+    assert cut == 2
+    diagnosis = parse_diagnosis(arguments, SERVICES)
+    assert list(diagnosis.evidence[0].quotes) == [
+        "x" * MAX_QUOTE_CHARS,
+        "short",
+        "x" * MAX_QUOTE_CHARS,
+    ]
+    assert list(diagnosis.evidence[1].quotes) == ["fine"]
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        valid(),
+        valid(evidence="none"),
+        valid(evidence=["not an item", {"quotes": "not a list"}, {"quotes": [7]}]),
+        [],
+    ],
+)
+def test_arguments_without_long_quotes_are_returned_as_they_are(arguments: Any) -> None:
+    assert clip_quotes(arguments) == (arguments, 0)

@@ -19,7 +19,7 @@ from incident_agent.llm.base import (
 )
 from incident_agent.llm.fake import FakeProvider, calls, text
 from incident_agent.loop import Budget, Investigation, Investigator, Outcome
-from incident_agent.prompts import DATA_CLOSE, DATA_OPEN, FINAL_TURN
+from incident_agent.prompts import DATA_CLOSE, DATA_OPEN, FINAL_TURN, steps_left
 from incident_agent.tools import ToolOutcome, ToolServerError
 
 from conftest import FakeTools
@@ -213,11 +213,72 @@ async def test_the_final_turn_notice_follows_a_text_reply_too() -> None:
     assert isinstance(last, UserText) and last.text.endswith(FINAL_TURN)
 
 
-async def test_no_submission_in_the_final_turn_fails_safely() -> None:
-    script = [calls(("get_service_topology", {})), calls(("get_service_topology", {}))]
-    result = await run(script, budget=Budget(max_steps=1))
+async def test_a_final_turn_without_a_submission_gets_one_more_chance() -> None:
+    provider = FakeProvider(
+        [calls(("get_service_topology", {})), text("thinking"), submit_citing_last()]
+    )
+    result = await investigator(provider, budget=Budget(max_steps=1)).investigate("alert")
+    assert result.outcome is Outcome.DIAGNOSED
+    assert result.repair_problems == ["no diagnosis was submitted in the final turn"]
+    retry = provider.requests[2]
+    assert [t.name for t in retry.tools] == [SUBMIT_TOOL]
+    assert retry.messages[-1] == UserText(FINAL_TURN)
+
+
+async def test_calls_in_the_final_turn_are_answered_before_the_retry() -> None:
+    provider = FakeProvider([calls(("get_service_topology", {}))] * 3)
+    tools = FakeTools()
+    result = await investigator(provider, tools, budget=Budget(max_steps=1)).investigate("alert")
     assert result.outcome is Outcome.FAILED
     assert result.error == "the model did not submit a diagnosis in its final turn"
+    assert result.repairs == 1
+    assert len(tools.calls) == 1
+    refused = provider.requests[2].messages[-1]
+    assert isinstance(refused, ToolResults) and refused.text == FINAL_TURN
+    [only] = refused.results
+    assert only.is_error and only.content.startswith("not run: the budget is spent")
+
+
+async def test_the_last_turns_before_the_step_budget_say_how_many_are_left() -> None:
+    tools = FakeTools({"get_service_topology": "redis", "search_logs": "redis refused"})
+    provider = FakeProvider(
+        [
+            calls(("search_logs", {"query": "a"})),
+            calls(("search_logs", {"query": "b"})),
+            calls(("search_logs", {"query": "c"})),
+            submit_citing_last("refused"),
+        ]
+    )
+    budget = Budget(max_steps=4, steps_notice=2)
+    result = await investigator(provider, tools, budget=budget).investigate("alert")
+    assert result.outcome is Outcome.DIAGNOSED and result.budget_exhausted is None
+    notes = [
+        message.text
+        for message in provider.requests[3].messages
+        if isinstance(message, ToolResults)
+    ]
+    assert notes == [None, steps_left(2), steps_left(1)]
+    assert steps_left(1).startswith("1 investigation turn left;")
+
+
+async def test_the_steps_left_notice_follows_a_repair_request() -> None:
+    provider = FakeProvider([text("hmm"), calls((SUBMIT_TOOL, answer()))])
+    await investigator(provider, budget=Budget(max_steps=3, steps_notice=2)).investigate("x")
+    last = provider.requests[1].messages[-1]
+    assert isinstance(last, UserText) and last.text.endswith(steps_left(2))
+    assert "no tool was called" in last.text
+
+
+async def test_an_over_long_quote_is_cut_and_still_verified() -> None:
+    line = "redis refused the connection " * 20
+    tools = FakeTools({"search_logs": line})
+    script = [calls(("search_logs", {})), submit_citing_last(line)]
+    result = await investigator(FakeProvider(script), tools).investigate("alert")
+    assert result.outcome is Outcome.DIAGNOSED and result.repairs == 0
+    assert result.quotes_cut == 1
+    assert result.diagnosis is not None
+    assert result.diagnosis.evidence[0].quotes == [line[:200]]
+    assert result.verification is not None and result.verification.unverified == 0
 
 
 async def test_the_token_budget_forces_a_final_turn() -> None:

@@ -15,6 +15,7 @@ from incident_agent.llm.base import ToolSpec
 from incident_agent.llm.schema import inline_refs
 
 SUBMIT_TOOL = "submit_diagnosis"
+MAX_QUOTE_CHARS = 200
 
 
 # The spec's fixed list, kept equal to chaos/src/chaos/scenario.py by a test. The
@@ -54,7 +55,7 @@ class Evidence(_Strict):
         str, Field(min_length=1, max_length=500, description="What the result shows.")
     ]
     quotes: Annotated[
-        list[Annotated[str, Field(min_length=1, max_length=200)]],
+        list[Annotated[str, Field(min_length=1, max_length=MAX_QUOTE_CHARS)]],
         Field(
             min_length=1,
             max_length=5,
@@ -125,6 +126,34 @@ def submit_tool(services: Sequence[str]) -> ToolSpec:
 
 class InvalidDiagnosisError(ValueError):
     """The submitted arguments do not form a valid diagnosis; the message says why."""
+
+
+def clip_quotes(arguments: Mapping[str, Any]) -> tuple[Mapping[str, Any], int]:
+    """Cut each evidence quote longer than MAX_QUOTE_CHARS; returns the arguments and
+    how many quotes were cut.
+
+    The model often ignores the schema's length limit, and rejecting the whole
+    diagnosis for it cost whole runs in Phase 6 (ADR 0016). The start of a quote copied
+    exactly is still copied exactly, so the evidence check judges a cut quote as it
+    would the full one. Anything not shaped like evidence is left to the validation.
+    """
+    evidence = arguments.get("evidence") if isinstance(arguments, Mapping) else None
+    if not isinstance(evidence, list):
+        return arguments, 0
+    cut = 0
+    items: list[Any] = []
+    for item in evidence:
+        quotes = item.get("quotes") if isinstance(item, Mapping) else None
+        if isinstance(quotes, list):
+            long = sum(1 for q in quotes if isinstance(q, str) and len(q) > MAX_QUOTE_CHARS)
+            if long:
+                cut += long
+                clipped = [q[:MAX_QUOTE_CHARS] if isinstance(q, str) else q for q in quotes]
+                item = {**item, "quotes": clipped}
+        items.append(item)
+    if not cut:
+        return arguments, 0
+    return {**arguments, "evidence": items}, cut
 
 
 def parse_diagnosis(arguments: Mapping[str, Any], services: Sequence[str]) -> Diagnosis:

@@ -139,6 +139,16 @@ FINAL_TURN = (
 )
 
 
+def steps_left(turns: int) -> str:
+    # Sent near the end of the step budget: a forced final answer was right far less
+    # often than one the model chose to give (ADR 0016).
+    plural = "" if turns == 1 else "s"
+    return (
+        f"{turns} investigation turn{plural} left; after that you can only call "
+        f"{SUBMIT_TOOL}. Submit as soon as the evidence is enough."
+    )
+
+
 def repair_request(problem: str) -> str:
     return (
         f"That was not a valid {SUBMIT_TOOL} call: {problem}. "
