@@ -1,6 +1,5 @@
 -- The agent's tables, in its own database (agent, owned by agent_svc). Applied at
--- startup; every statement is idempotent. Remediation is not stored here yet: the
--- approval queue and its executor arrive in Phase 7.
+-- startup; every statement is idempotent.
 
 CREATE TABLE IF NOT EXISTS incidents (
     id            uuid PRIMARY KEY,
@@ -94,3 +93,62 @@ CREATE TABLE IF NOT EXISTS diagnoses (
     evidence             jsonb NOT NULL,
     verified_fraction    double precision NOT NULL
 );
+
+-- Remediation proposals and their approval (ADR 0017). Code builds them from a
+-- diagnosis; a human approves or rejects each one; the executor, a separate process
+-- with its own role, runs approved ones. Nothing here runs by itself.
+CREATE TABLE IF NOT EXISTS actions (
+    id               uuid PRIMARY KEY,
+    incident_id      uuid NOT NULL REFERENCES incidents ON DELETE CASCADE,
+    investigation_id uuid NOT NULL REFERENCES investigations ON DELETE CASCADE,
+    -- Order within the investigation: flags are turned off before a restart.
+    seq              integer NOT NULL,
+    kind             text NOT NULL CHECK (kind IN ('unset_flags', 'restart_service')),
+    service          text NOT NULL,
+    -- unset_flags: each flag and the value it had when proposed, as the human saw it.
+    flags            jsonb NOT NULL,
+    reason           text NOT NULL,
+    status           text NOT NULL CHECK (status IN
+                     ('proposed', 'approved', 'rejected', 'expired', 'running', 'succeeded', 'failed')),
+    proposed_at      timestamptz NOT NULL,
+    -- A proposal is decided on before this, and while its incident is open, or never.
+    expires_at       timestamptz NOT NULL,
+    decided_at       timestamptz,
+    decided_by       text,
+    decision_note    text,
+    started_at       timestamptz,
+    finished_at      timestamptz,
+    -- What the executor did or why it refused, in a sentence.
+    result           text,
+    UNIQUE (investigation_id, seq)
+);
+CREATE INDEX IF NOT EXISTS actions_incident ON actions (incident_id);
+CREATE INDEX IF NOT EXISTS actions_open ON actions (status) WHERE status IN ('proposed', 'approved');
+
+-- Every change of an action's status, written in the same transaction as the change.
+-- No foreign key: the record of what was done outlives the incident it was about.
+CREATE TABLE IF NOT EXISTS audit_log (
+    id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    at          timestamptz NOT NULL,
+    action_id   uuid NOT NULL,
+    incident_id uuid NOT NULL,
+    event       text NOT NULL CHECK (event IN
+                ('proposed', 'approved', 'rejected', 'expired', 'started', 'succeeded', 'failed')),
+    actor_kind  text NOT NULL CHECK (actor_kind IN ('agent', 'operator', 'executor')),
+    -- The name the operator typed, or the process's own name. Not authenticated.
+    actor       text NOT NULL,
+    detail      jsonb NOT NULL
+);
+CREATE INDEX IF NOT EXISTS audit_log_incident ON audit_log (incident_id, id);
+
+-- Append-only. The table's owner could drop this trigger, so it guards against
+-- mistakes in code, not against the owner; the executor's role gets INSERT only.
+CREATE OR REPLACE FUNCTION audit_log_append_only() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'audit_log is append-only: % refused', TG_OP;
+END;
+$$;
+CREATE OR REPLACE TRIGGER audit_log_append_only
+    BEFORE UPDATE OR DELETE ON audit_log
+    FOR EACH ROW EXECUTE FUNCTION audit_log_append_only();

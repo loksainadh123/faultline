@@ -6,12 +6,14 @@ server's concurrency cap, and fits the laptop's memory budget; incidents queue u
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime
 from uuid import UUID
 
 from incident_agent.alerts import describe
-from incident_agent.loop import Investigator
+from incident_agent.diagnosis import Diagnosis
+from incident_agent.loop import Investigator, Outcome
+from incident_agent.remediation import Proposal
 from incident_agent.store import Store
 
 log = logging.getLogger("incident_agent.worker")
@@ -26,6 +28,7 @@ class Worker:
         provider: str,
         model: str,
         settle_s: float,
+        propose: Callable[[Diagnosis], Sequence[Proposal]] = lambda _: (),
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
@@ -34,6 +37,7 @@ class Worker:
         self._provider = provider
         self._model = model
         self._settle_s = settle_s
+        self._propose = propose
         self._now = now
         self._sleep = sleep
         self._queue: asyncio.Queue[UUID] = asyncio.Queue()
@@ -77,10 +81,18 @@ class Worker:
             return
         started_at = self._now()
         result = await self._new_investigator().investigate(describe(alerts))
-        await self._store.save_investigation(
-            incident_id, result, provider=self._provider, model=self._model, started_at=started_at
-        )
         diagnosis = result.diagnosis
+        proposals = (
+            self._propose(diagnosis) if diagnosis and result.outcome is Outcome.DIAGNOSED else ()
+        )
+        await self._store.save_investigation(
+            incident_id,
+            result,
+            provider=self._provider,
+            model=self._model,
+            started_at=started_at,
+            proposals=proposals,
+        )
         log.info(
             "investigation finished",
             extra={
@@ -90,6 +102,7 @@ class Worker:
                 "category": diagnosis.category.value if diagnosis else None,
                 "confidence": diagnosis.confidence if diagnosis else None,
                 "tool_calls": len(result.tool_calls),
+                "proposals": [p.kind.value for p in proposals],
                 "input_tokens": result.usage.input_tokens,
                 "output_tokens": result.usage.output_tokens,
                 "duration_s": result.duration_s,

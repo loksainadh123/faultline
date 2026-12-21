@@ -533,7 +533,8 @@ services:
 
   # The incident agent (ADR 0011): Alertmanager's webhook receiver, which groups
   # alerts into incidents and investigates each with the model over the MCP tools.
-  # Remediation is never automatic: it only suggests.
+  # Remediation is never automatic: it only proposes, and the executor (a host
+  # process, `make executor`) runs what a human approved.
   agent:
     build: ./agent
     image: faultline/agent:dev
@@ -557,8 +558,12 @@ services:
       LLM_MODEL: ${LLM_MODEL:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # Read to propose turning a diagnosed service's flags off (ADR 0017); read-only,
+      # so the agent itself can change nothing.
+      FLAGS_DIR: /etc/faultline/flags
     volumes:
       - ./topology.yaml:/etc/faultline/topology.yaml:ro
+      - *flags-volume
     ports:
       - "127.0.0.1:8086:8086"
     healthcheck:

@@ -37,6 +37,15 @@ class Settings(BaseModel):
     group_window_s: float = Field(default=900.0, gt=0, le=86_400)
     topology_file: str = "../topology.yaml"
 
+    # The services' feature flag files, mounted read-only; empty: propose no flag changes.
+    flags_dir: str = ""
+    # How long a remediation proposal waits for a decision before it expires.
+    action_ttl_s: float = Field(default=1_800.0, ge=60, le=86_400)
+    expire_every_s: float = Field(default=30.0, gt=0, le=600)
+    # Host header values the API answers to (comma-separated): refusing others stops a
+    # web page from reaching the API through DNS rebinding.
+    allowed_hosts: str = "localhost,127.0.0.1,agent"
+
     db_host: str = "localhost"
     db_port: int = 5432
     db_name: str = "agent"
@@ -49,6 +58,9 @@ class Settings(BaseModel):
         return Budget(
             max_steps=self.max_steps, max_tokens=self.max_tokens, wall_clock_s=self.wall_clock_s
         )
+
+    def allowed_host_list(self) -> list[str]:
+        return [host.strip() for host in self.allowed_hosts.split(",") if host.strip()]
 
     @classmethod
     def from_env(cls) -> "Settings":

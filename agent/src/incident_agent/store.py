@@ -1,5 +1,6 @@
 """Incidents, their alerts and investigations in Postgres (plain SQL with psycopg 3)."""
 
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from importlib.resources import files
 from typing import Any
@@ -16,6 +17,7 @@ from incident_agent.config import Settings
 from incident_agent.diagnosis import Diagnosis
 from incident_agent.grouping import Join, New, OpenIncident, Repeat, place
 from incident_agent.loop import Investigation, Outcome
+from incident_agent.remediation import Proposal
 from incident_agent.topology import Topology
 from incident_agent.verifier import Verification
 
@@ -40,9 +42,27 @@ def create_pool(settings: Settings) -> AsyncConnectionPool:
     )
 
 
+_ACTION_COLUMNS = (
+    "id, incident_id, investigation_id, seq, kind, service, flags, reason, status,"
+    " proposed_at, expires_at, decided_at, decided_by, decision_note, started_at,"
+    " finished_at, result"
+)
+
+
+class ActionConflictError(Exception):
+    """The action cannot be decided on: it is not (or no longer) waiting for a decision."""
+
+    def __init__(self, status: str) -> None:
+        super().__init__(f"the action is {status}")
+        self.status = status
+
+
 class Store:
-    def __init__(self, pool: AsyncConnectionPool) -> None:
+    def __init__(
+        self, pool: AsyncConnectionPool, *, action_ttl: timedelta = timedelta(minutes=30)
+    ) -> None:
         self._pool = pool
+        self._action_ttl = action_ttl
 
     async def apply_schema(self) -> None:
         schema = files("incident_agent").joinpath("schema.sql").read_text()
@@ -150,7 +170,9 @@ class Store:
         provider: str,
         model: str,
         started_at: datetime,
+        proposals: Sequence[Proposal] = (),
     ) -> UUID:
+        """Saves the investigation, and its proposals if it reached a diagnosis."""
         investigation_id = uuid4()
         async with self._pool.connection() as conn, conn.transaction():
             await conn.execute(
@@ -222,18 +244,156 @@ class Store:
                     submitted_confidence=result.submitted.confidence,
                     verification=result.verification,
                 )
+                proposed_at = started_at + timedelta(seconds=result.duration_s)
+                for seq, proposal in enumerate(proposals):
+                    await self._insert_action(
+                        conn, incident_id, investigation_id, seq, proposal, proposed_at
+                    )
             await conn.execute(
                 "UPDATE incidents SET status = %s WHERE id = %s",
                 (_status(result), incident_id),
             )
         return investigation_id
 
+    async def _insert_action(
+        self,
+        conn: AsyncConnection[Any],
+        incident_id: UUID,
+        investigation_id: UUID,
+        seq: int,
+        proposal: Proposal,
+        now: datetime,
+    ) -> None:
+        action_id = uuid4()
+        await conn.execute(
+            "INSERT INTO actions (id, incident_id, investigation_id, seq, kind, service, flags,"
+            " reason, status, proposed_at, expires_at)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'proposed', %s, %s)",
+            (
+                action_id,
+                incident_id,
+                investigation_id,
+                seq,
+                proposal.kind.value,
+                proposal.service,
+                Jsonb(dict(proposal.flags)),
+                proposal.reason,
+                now,
+                now + self._action_ttl,
+            ),
+        )
+        await _audit(
+            conn,
+            now,
+            action_id,
+            incident_id,
+            "proposed",
+            "agent",
+            "incident-agent",
+            {
+                "kind": proposal.kind.value,
+                "service": proposal.service,
+                "flags": dict(proposal.flags),
+            },
+        )
+
+    async def decide(
+        self, action_id: UUID, *, approve: bool, operator: str, note: str, now: datetime
+    ) -> dict[str, Any] | None:
+        """Approves or rejects a proposed action; None if there is no such action.
+
+        Raises ActionConflictError if it was already decided, or if it went stale: past its
+        expiry, or its incident resolved. A stale one is marked expired on the way.
+        """
+        async with self._pool.connection() as conn, conn.transaction():
+            # FOR UPDATE: two operators clicking at once are decided one after the other.
+            cursor = await conn.execute(
+                "SELECT a.status, a.incident_id, a.expires_at, i.resolved_at"
+                " FROM actions a JOIN incidents i ON i.id = a.incident_id"
+                " WHERE a.id = %s FOR UPDATE OF a",
+                (action_id,),
+            )
+            row = await cursor.fetchone()
+            if row is None:
+                return None
+            status, incident_id, expires_at, resolved_at = row
+            if status != "proposed":
+                raise ActionConflictError(status)
+            stale = _stale_reason(expires_at, resolved_at, now)
+            if stale is not None:
+                await conn.execute(
+                    "UPDATE actions SET status = 'expired' WHERE id = %s", (action_id,)
+                )
+                await _audit(
+                    conn,
+                    now,
+                    action_id,
+                    incident_id,
+                    "expired",
+                    "agent",
+                    "incident-agent",
+                    {"reason": stale},
+                )
+            else:
+                status = "approved" if approve else "rejected"
+                await conn.execute(
+                    "UPDATE actions SET status = %s, decided_at = %s, decided_by = %s,"
+                    " decision_note = %s WHERE id = %s",
+                    (status, now, operator, note or None, action_id),
+                )
+                await _audit(
+                    conn,
+                    now,
+                    action_id,
+                    incident_id,
+                    status,
+                    "operator",
+                    operator,
+                    {"note": note},
+                )
+        if stale is not None:
+            # Committed above: the expiry stands even though the decision is refused.
+            raise ActionConflictError("expired")
+        return await self.get_action(action_id)
+
+    async def expire_stale(self, now: datetime) -> int:
+        """Marks proposals nobody decided on in time, or whose incident resolved, expired."""
+        async with self._pool.connection() as conn, conn.transaction():
+            cursor = await conn.execute(
+                "UPDATE actions a SET status = 'expired' FROM incidents i"
+                " WHERE i.id = a.incident_id AND a.status = 'proposed'"
+                " AND (a.expires_at <= %s OR i.resolved_at IS NOT NULL)"
+                " RETURNING a.id, a.incident_id, a.expires_at, i.resolved_at",
+                (now,),
+            )
+            expired = await cursor.fetchall()
+            for action_id, incident_id, expires_at, resolved_at in expired:
+                reason = _stale_reason(expires_at, resolved_at, now)
+                await _audit(
+                    conn,
+                    now,
+                    action_id,
+                    incident_id,
+                    "expired",
+                    "agent",
+                    "incident-agent",
+                    {"reason": reason},
+                )
+            return len(expired)
+
+    async def get_action(self, action_id: UUID) -> dict[str, Any] | None:
+        async with self._pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+            await cur.execute(f"SELECT {_ACTION_COLUMNS} FROM actions WHERE id = %s", (action_id,))
+            return await cur.fetchone()
+
     async def list_incidents(self, limit: int) -> list[dict[str, Any]]:
         async with self._pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
             await cur.execute(
                 "SELECT i.id, i.title, i.status, i.created_at, i.resolved_at,"
                 " array_agg(DISTINCT a.service ORDER BY a.service) AS services,"
-                " d.root_cause_service, d.category, d.confidence"
+                " d.root_cause_service, d.category, d.confidence,"
+                " (SELECT count(*) FROM actions WHERE incident_id = i.id"
+                "   AND status = 'proposed') AS proposed_actions"
                 " FROM incidents i"
                 " JOIN alerts a ON a.incident_id = i.id"
                 " LEFT JOIN LATERAL (SELECT id FROM investigations"
@@ -273,7 +433,44 @@ class Store:
             for investigation in investigations:
                 investigation.update(await _investigation_detail(cur, investigation["id"]))
             incident["investigations"] = investigations
+            await cur.execute(
+                f"SELECT {_ACTION_COLUMNS} FROM actions WHERE incident_id = %s"
+                " ORDER BY proposed_at, seq",
+                (incident_id,),
+            )
+            incident["actions"] = await cur.fetchall()
+            await cur.execute(
+                "SELECT id, at, action_id, event, actor_kind, actor, detail FROM audit_log"
+                " WHERE incident_id = %s ORDER BY id",
+                (incident_id,),
+            )
+            incident["audit"] = await cur.fetchall()
             return incident
+
+
+def _stale_reason(expires_at: datetime, resolved_at: datetime | None, now: datetime) -> str | None:
+    if resolved_at is not None:
+        return "the incident resolved before a decision"
+    if expires_at <= now:
+        return "no decision before the proposal expired"
+    return None
+
+
+async def _audit(
+    conn: AsyncConnection[Any],
+    at: datetime,
+    action_id: UUID,
+    incident_id: UUID,
+    event: str,
+    actor_kind: str,
+    actor: str,
+    detail: dict[str, Any],
+) -> None:
+    await conn.execute(
+        "INSERT INTO audit_log (at, action_id, incident_id, event, actor_kind, actor, detail)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s)",
+        (at, action_id, incident_id, event, actor_kind, actor, Jsonb(detail)),
+    )
 
 
 async def _open_incidents(conn: AsyncConnection[Any]) -> list[OpenIncident]:

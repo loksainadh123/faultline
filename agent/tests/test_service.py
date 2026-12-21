@@ -1,54 +1,33 @@
 """The store, the worker and the HTTP API against a real Postgres (see conftest.py)."""
 
 import asyncio
-import time
-from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
 from incident_agent.alerts import Alert
-from incident_agent.app import Investigators, create_app, investigators
+from incident_agent.app import investigators
 from incident_agent.config import Settings
 from incident_agent.llm.base import LLMError
 from incident_agent.llm.fake import FakeProvider
 from incident_agent.loop import Investigation, Investigator, Outcome
-from incident_agent.smoke import smoke_script
 from incident_agent.store import Store
 from incident_agent.topology import Topology
 from incident_agent.worker import Worker
 
-from conftest import FakeTools
-
-NOW = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
-WINDOW = timedelta(minutes=15)
-TOPOLOGY_RESULT = '{"nodes":{"payment-service":{},"redis":{}}}'
-
-
-def alert(fingerprint: str, service: str, status: str = "firing", **changes: Any) -> Alert:
-    body: dict[str, Any] = {
-        "status": status,
-        "labels": {"alertname": "HighErrorRate", "job": service, "severity": "critical"},
-        "annotations": {"summary": f"{service} fails"},
-        "startsAt": "2026-12-15T11:58:00Z",
-        "endsAt": "2026-12-15T12:10:00Z" if status == "resolved" else "0001-01-01T00:00:00Z",
-        "fingerprint": fingerprint,
-    }
-    body.update(changes)
-    return Alert.model_validate(body)
-
-
-def smoke_investigator(topology: Topology) -> Investigator:
-    return Investigator(
-        FakeProvider(smoke_script()),
-        FakeTools({"get_service_topology": TOPOLOGY_RESULT}),
-        topology.nodes,
-    )
-
+from conftest import (
+    NOW,
+    WINDOW,
+    FakeTools,
+    alert,
+    payload,
+    smoke_investigator,
+    wait_for_status,
+    webhook_alert,
+)
 
 # --- store ------------------------------------------------------------------
 
@@ -254,47 +233,6 @@ async def test_the_worker_skips_an_incident_already_claimed(
 
 
 # --- HTTP API ---------------------------------------------------------------
-
-
-@pytest.fixture
-def client(settings: Settings, topology: Topology) -> Iterator[TestClient]:
-    with psycopg.connect(
-        host=settings.db_host,
-        port=settings.db_port,
-        dbname=settings.db_name,
-        user=settings.db_user,
-        password=settings.db_password,
-    ) as conn:
-        conn.execute("CREATE TABLE IF NOT EXISTS incidents (id uuid)")
-        conn.execute("TRUNCATE incidents CASCADE")
-    chosen = Investigators("fake", "smoke-script", lambda: smoke_investigator(topology))
-    with TestClient(create_app(settings, investigators_override=chosen)) as test_client:
-        yield test_client
-
-
-def payload(*alerts: dict[str, Any]) -> dict[str, Any]:
-    return {"version": "4", "status": "firing", "receiver": "agent", "alerts": list(alerts)}
-
-
-def webhook_alert(fingerprint: str, service: str) -> dict[str, Any]:
-    return {
-        "status": "firing",
-        "labels": {"alertname": "ServiceDown", "job": service},
-        "annotations": {"summary": f"{service} is down"},
-        "startsAt": "2026-12-15T11:58:00Z",
-        "endsAt": "0001-01-01T00:00:00Z",
-        "fingerprint": fingerprint,
-    }
-
-
-def wait_for_status(client: TestClient, incident_id: str) -> dict[str, Any]:
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline:
-        incident: dict[str, Any] = client.get(f"/incidents/{incident_id}").json()
-        if incident["status"] not in ("pending", "investigating"):
-            return incident
-        time.sleep(0.05)
-    raise AssertionError(f"incident {incident_id} still {incident['status']}")
 
 
 def test_an_alert_becomes_an_investigated_incident(client: TestClient) -> None:
