@@ -736,6 +736,12 @@ temporary Playwright recording tool; neither recording tool was added as a
 project dependency. Browser frames were sampled at 2 fps, edited to remove
 waits and failed shots, and converted to the README GIF.
 
+Afterwards, Claude Code reworded the injection caption, because the frame
+shows lag still at 0 and an old DLQ count. It redrew only that caption bar
+(frames 28–47) with Pillow from a scratch script, not a project dependency. It
+then checked that every other frame is pixel-identical and that the frame
+count and the 120 s length are unchanged.
+
 The owner separately approved the concrete flag-removal proposal before Codex
 entered that decision in the console. The executor succeeded and Kafka lag
 returned to zero. The GIF preserves the wrong first category and confidence

@@ -143,6 +143,11 @@ sampled at 2 frames/s and exported at 1120 × 788. Waiting periods and failed
 browser shots are cut; captions describe the observed run. It uses the real
 Gemini provider, not scripted model responses or mocked API results.
 
+The injection caption (seconds 14–24) was reworded after recording. The
+frame is taken just after the injection, so lag still reads 0, and the DLQ's
+725 records are left over from earlier runs. The caption now says both. Only
+that caption bar changed; every other pixel is as recorded.
+
 The incident is `732e3515-707b-48b8-ad0a-33eb8076515e`. The investigation took
 90.361 seconds and recorded 10 tool calls. As in the rehearsal, it identified
 payment-service but chose `poison_message`, with `bad_deploy` as its second
