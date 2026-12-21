@@ -155,8 +155,8 @@ jobs:
 
   # Builds the service images and runs the core stack plus observability, the MCP
   # tool server and the agent on the runner, then checks it end to end: telemetry,
-  # the MCP tools against live data, an investigation with the scripted model, alert
-  # delivery, deploy log, and the chaos mode wiring.
+  # the MCP tools against live data, an investigation with the scripted model, an
+  # approved remediation, alert delivery, deploy log, and the chaos mode wiring.
   smoke-stack:
     needs: lint
     runs-on: ubuntu-latest
@@ -191,6 +191,8 @@ jobs:
       - run: make test-obs
       - run: make test-mcp-live
       - run: make test-agent-live
+      # Proposal, approval and a real executor run on the host (uv, set up above).
+      - run: make test-remediation-live
       - run: make test-alerts
       - run: make test-deploy
       # Chaos mode last: the same stack with Toxiproxy in three dependency paths.

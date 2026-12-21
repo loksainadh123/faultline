@@ -29,7 +29,7 @@ PYTHON_PROJECTS := $(addprefix services/,$(PYTHON_SERVICES)) chaos mcp-observabi
 # Testcontainers reuse keeps test databases/brokers running between test runs.
 MVN_ENV := MAVEN_OPTS="-Xmx512m" TESTCONTAINERS_REUSE_ENABLE=true
 
-.PHONY: help env-check up-core up-obs up-chaos up-agent up-eval index-runbooks load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification test-e2e test-obs test-rules test-alerts test-deploy test-chaos-wiring test-chaos-cli test-mcp test-mcp-live test-agent test-agent-live test-evals eval-live eval-replay eval-index-runbooks eval-smoke eval-report chaos test-chaos deploy fmt lint
+.PHONY: help env-check up-core up-obs up-chaos up-agent up-eval index-runbooks load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification test-e2e test-obs test-rules test-alerts test-deploy test-chaos-wiring test-chaos-cli test-mcp test-mcp-live test-agent test-agent-live executor test-remediation-live test-evals eval-live eval-replay eval-index-runbooks eval-smoke eval-report chaos test-chaos deploy fmt lint
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -152,6 +152,16 @@ test-mcp-live: env-check ## Call every MCP tool over HTTP against the live stack
 
 test-agent-live: env-check ## Send the agent a synthetic alert and check the stored investigation (run `make up-agent` first)
 	./scripts/smoke-agent.sh
+
+# The remediation executor (ADR 0017) runs on the host, never in a container: it is the
+# only process that changes the stack for the agent, and only for approved actions. It
+# connects to Postgres on 127.0.0.1:5432 as executor_svc. Ctrl-C stops it.
+executor: env-check | $(FLAGS_DIR) ## Run the actions a human approved in the console (run `make up-agent` first)
+	set -a && . ./.env && set +a && cd agent && \
+	FLAGS_DIR=$(abspath $(FLAGS_DIR)) REPO_ROOT=$(CURDIR) uv run --locked python -m incident_agent.executor
+
+test-remediation-live: env-check ## Propose, approve and execute a flag change end to end; needs LLM_PROVIDER=fake (run `make up-agent` first)
+	./scripts/smoke-remediation.sh
 
 test-infra: env-check ## Smoke-test the running core stack (run `make up-core` first)
 	./scripts/smoke-core.sh
