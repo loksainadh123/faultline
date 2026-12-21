@@ -1,7 +1,15 @@
-import type { Diagnosis } from "../api";
+import type { Diagnosis, ToolCall } from "../api";
 import { formatPercent, humanize } from "../format";
+import { exploreLink } from "../grafana";
 
-export function DiagnosisView({ diagnosis }: { diagnosis: Diagnosis }) {
+interface Props {
+  diagnosis: Diagnosis;
+  // The investigation's tool calls, to link each piece of evidence into Grafana.
+  toolCalls: ToolCall[];
+}
+
+export function DiagnosisView({ diagnosis, toolCalls }: Props) {
+  const links = new Map(toolCalls.map((call) => [call.tool_call_id, exploreLink(call)]));
   const lowered = diagnosis.confidence < diagnosis.submitted_confidence;
   return (
     <section aria-labelledby="diagnosis">
@@ -58,6 +66,14 @@ export function DiagnosisView({ diagnosis }: { diagnosis: Diagnosis }) {
             <a href={`#${item.tool_call_id}`} onClick={() => openToolCall(item.tool_call_id)}>
               From tool call {item.tool_call_id}
             </a>
+            {links.get(item.tool_call_id) && (
+              <>
+                {" · "}
+                <a href={links.get(item.tool_call_id)} target="_blank" rel="noreferrer">
+                  Open in Grafana Explore (sign-in needed)
+                </a>
+              </>
+            )}
           </li>
         ))}
       </ul>

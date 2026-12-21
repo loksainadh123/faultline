@@ -1,5 +1,6 @@
 import type { Investigation, ToolCall } from "../api";
 import { formatSeconds, formatTime, humanize, prettyJson } from "../format";
+import { exploreLink } from "../grafana";
 
 /** Every model step and the tool calls it made, in order. */
 export function Timeline({ investigation }: { investigation: Investigation }) {
@@ -54,6 +55,7 @@ export function Timeline({ investigation }: { investigation: Investigation }) {
 }
 
 function ToolCallDetails({ call }: { call: ToolCall }) {
+  const grafana = exploreLink(call);
   return (
     <details id={call.tool_call_id} className="tool-call">
       <summary>
@@ -63,7 +65,17 @@ function ToolCallDetails({ call }: { call: ToolCall }) {
           <span className="check bad"> looks like a prompt injection</span>
         )}
       </summary>
-      <div className="muted">{call.tool_call_id}</div>
+      <div className="muted">
+        {call.tool_call_id}
+        {grafana && (
+          <>
+            {" · "}
+            <a href={grafana} target="_blank" rel="noreferrer">
+              Open in Grafana Explore (sign-in needed)
+            </a>
+          </>
+        )}
+      </div>
       <h4>Arguments</h4>
       <pre>{prettyJson(call.arguments)}</pre>
       <h4>Output</h4>

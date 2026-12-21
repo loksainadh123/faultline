@@ -36,7 +36,9 @@ function IncidentDetail({ id }: { id: string }) {
           </p>
           <RefreshNote error={error} updatedAt={updatedAt} />
           <AlertsTable alerts={incident.alerts} />
-          {latest?.diagnosis && <DiagnosisView diagnosis={latest.diagnosis} />}
+          {latest?.diagnosis && (
+            <DiagnosisView diagnosis={latest.diagnosis} toolCalls={latest.tool_calls} />
+          )}
           {incident.investigations.length === 0 && (
             <p>Not investigated yet: the agent waits 30 s for related alerts first.</p>
           )}
