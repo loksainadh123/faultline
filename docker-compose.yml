@@ -466,6 +466,9 @@ services:
     # cache squeezed out, memory.events "max"); measured in docs/RESOURCES.md.
     mem_limit: 320m
     memswap_limit: 320m
+    # It runs closest to its limit (docs/RESOURCES.md, Phase 7: one OOM kill while
+    # serving a page). Come back by itself instead of staying down until noticed.
+    restart: unless-stopped
     depends_on:
       - prometheus
       - loki
