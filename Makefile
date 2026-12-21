@@ -29,7 +29,10 @@ PYTHON_PROJECTS := $(addprefix services/,$(PYTHON_SERVICES)) chaos mcp-observabi
 # Testcontainers reuse keeps test databases/brokers running between test runs.
 MVN_ENV := MAVEN_OPTS="-Xmx512m" TESTCONTAINERS_REUSE_ENABLE=true
 
-.PHONY: help env-check up-core up-obs up-chaos up-agent up-eval index-runbooks load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification test-e2e test-obs test-rules test-alerts test-deploy test-chaos-wiring test-chaos-cli test-mcp test-mcp-live test-agent test-agent-live executor test-remediation-live console test-console test-evals eval-live eval-replay eval-index-runbooks eval-smoke eval-report chaos test-chaos deploy fmt lint
+# Dependency scanning (make audit, docs/SECURITY.md).
+OSV := docker run --rm -v "$(CURDIR)":/src:ro ghcr.io/google/osv-scanner:v2.8.0
+
+.PHONY: help env-check up-core up-obs up-chaos up-agent up-eval index-runbooks load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification test-e2e test-obs test-rules test-alerts test-deploy test-chaos-wiring test-chaos-cli test-mcp test-mcp-live test-agent test-agent-live executor test-remediation-live console test-console test-evals eval-live eval-replay eval-index-runbooks eval-smoke eval-report chaos test-chaos deploy audit fmt lint
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -247,6 +250,17 @@ eval-report: ## Write EVALS.md from every report in evals/reports (or REPORTS="a
 deploy: env-check ## Redeploy SERVICE (optional VERSION) and record it in the deploy log
 	@test -n "$(SERVICE)" || { echo "Set SERVICE=<name>, e.g. make deploy SERVICE=order-service"; exit 1; }
 	./scripts/deploy.sh $(SERVICE) $(VERSION)
+
+# OSV reads uv.lock and package-lock.json completely, but resolves only part of a
+# Spring Boot pom, so Maven lists each Java service's runtime jars and
+# scripts/maven-sbom.py hands OSV that exact list. Fails on any known vulnerability.
+audit: ## Scan every dependency (Python, npm, Java runtime jars) for known vulnerabilities with OSV-Scanner
+	@for s in $(JAVA_SERVICES); do \
+	  (cd services/$$s && $(MVN_ENV) ./mvnw -B -q dependency:list -DincludeScope=runtime -DoutputFile=target/runtime-deps.txt) || exit 1; \
+	  python3 scripts/maven-sbom.py services/$$s/target/runtime-deps.txt > services/$$s/target/runtime.cdx.json || exit 1; \
+	done
+	$(OSV) scan source -r /src
+	$(OSV) scan source $(foreach s,$(JAVA_SERVICES),-L /src/services/$(s)/target/runtime.cdx.json)
 
 fmt: ## Format code
 	@for s in $(JAVA_SERVICES); do (cd services/$$s && MAVEN_OPTS="-Xmx512m" ./mvnw -B -q spotless:apply) || exit 1; done
