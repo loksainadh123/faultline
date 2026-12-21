@@ -32,7 +32,7 @@ MVN_ENV := MAVEN_OPTS="-Xmx512m" TESTCONTAINERS_REUSE_ENABLE=true
 # Dependency scanning (make audit, docs/SECURITY.md).
 OSV := docker run --rm -v "$(CURDIR)":/src:ro ghcr.io/google/osv-scanner:v2.8.0
 
-.PHONY: help env-check up-core up-obs up-chaos up-agent up-eval index-runbooks load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification test-e2e test-obs test-rules test-alerts test-deploy test-chaos-wiring test-chaos-cli test-mcp test-mcp-live test-agent test-agent-live executor test-remediation-live console test-console test-evals eval-live eval-replay eval-index-runbooks eval-smoke eval-report chaos test-chaos deploy audit fmt lint
+.PHONY: help env-check up up-core up-obs up-chaos up-agent up-eval index-runbooks load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification test-e2e test-obs test-rules test-alerts test-deploy test-chaos-wiring test-chaos-cli test-mcp test-mcp-live test-agent test-agent-live executor test-remediation-live console test-console test-evals eval-live eval eval-replay eval-index-runbooks eval-smoke eval-report chaos test-chaos deploy audit fmt lint
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -85,6 +85,9 @@ up-agent: up-obs ## Obs stack plus the MCP tool server and the incident agent (h
 	$(AGENT) up -d --wait --build --no-deps mcp-observability
 	$(MAKE) index-runbooks
 	$(AGENT) up -d --wait --build --no-deps agent
+
+# The quickstart's name for the full demo stack (README, docs/DEMO.md).
+up: up-agent ## Everything the demo needs: core, obs, the MCP server and the agent (same as up-agent)
 
 # The stack for live evals: chaos mode plus the MCP tool server, without the agent
 # container. The harness runs the agent itself, on the host; an agent container would
@@ -227,6 +230,9 @@ eval-live: env-check ## Inject SCENARIOS RUNS times each, investigate live, reco
 
 eval-replay: env-check ## Score VARIANTS on every recorded incident (no stack needed); RESUME=<report> continues one
 	set -a && . ./.env && set +a && cd evals && uv run --locked evals replay --variants $(VARIANTS) $(if $(RESUME),--resume $(abspath $(RESUME)))
+
+# The quickstart's name for scoring: replay needs no stack, so it is the cheap one.
+eval: eval-replay ## Score the agent variants on every recorded incident (same as eval-replay)
 
 # Snapshot of the runbook index that replay ranks runbook searches with (ADR 0015); also
 # checks it reproduces every runbook search the fixtures recorded live. Needs the key.
