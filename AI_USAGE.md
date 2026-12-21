@@ -756,4 +756,8 @@ documentation update.
 
 ### My review
 
-_To fill in after watching the GIF and reviewing the recording notes._
+- The GIF preserves the model's mistake: it names payment-service correctly but chooses poison_message first, with bad_deploy as its second guess. Only one of three evidence quotes verifies, lowering confidence from 100% to 33%.
+- The corrected injection caption makes clear that lag is still zero in that shot and the 725 retained DLQ records belong to earlier runs; the final dashboard shows the payment backlog returning to zero.
+- I approved disabling new_receipt_format before the decision was entered in the console. The recording shows the approval, executor result and audit trail as separate steps.
+- The verified log output is truncated, so its Explore link is unavailable; the recording explicitly labels the alternative Grafana query rather than presenting it as the same evidence.
+- Captions explain the cuts and make the silent recording understandable. Dense tool output and audit details are easier to read with the GIF opened at full size; the investigation also visibly reaches its step budget and repairs its answer once.
