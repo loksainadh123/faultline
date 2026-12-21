@@ -457,10 +457,55 @@ What this says:
   budget, so that has to be proposed and agreed first. Grafana has no restart
   policy, so it stays down until `make up-obs` or `docker start`.
 
+## Phase 8: `make up` after the hardening (measured)
+
+Phase 8 adds no container and changes no limit. Nine containers lost every
+Linux capability (`cap_drop: [ALL]`, `no-new-privileges`), the Java images
+moved to Temurin 21.0.13.1, and Grafana got a restart policy. This run checks
+that none of that moved memory.
+
+Measured 2026-12-21 on the same laptop. `make up` was running with
+`LLM_PROVIDER=gemini`, `make executor` and the console were running, and k6
+sent 2 orders/s. `docker stats` sampled every container 8 times, 20 s apart.
+The Toxiproxy container left over from an earlier `make up-chaos` was stopped
+first, since `make up` doesn't start it.
+
+| Container | `mem_limit` | Measured |
+|---|---|---|
+| payment-service | 448 MiB | 359–362 MiB |
+| order-service | 384 MiB | 279–283 MiB |
+| grafana | 320 MiB | 248–269 MiB |
+| tempo | 256 MiB | 142–181 MiB |
+| redpanda | 576 MiB | 103–152 MiB |
+| loki | 192 MiB | 80–116 MiB |
+| postgres | 256 MiB | 108–111 MiB |
+| otel-collector | 160 MiB | 88–98 MiB |
+| prometheus | 256 MiB | 72–85 MiB |
+| agent | 128 MiB | 72–83 MiB |
+| mcp-observability | 96 MiB | 66–76 MiB |
+| notification-service | 96 MiB | 53–65 MiB |
+| inventory-service | 128 MiB | 57–60 MiB |
+| payment-provider-sim | 96 MiB | 35–47 MiB |
+| load-generator (k6) | 64 MiB | 17–24 MiB |
+| alertmanager | 48 MiB | 13–18 MiB |
+| redis | 64 MiB | 5–6 MiB |
+| **Total** | **3,568 MiB** with k6 | **1,833–1,936 MiB** (per sample) |
+
+What this says:
+
+- **Hardening costs no memory.** The total is within 50 MiB of Phase 7's
+  1,827–1,888 MiB. Postgres and Tempo account for most of the difference, and
+  they move that much between runs.
+- **payment-service is at 81% of its limit**, as in Phase 7 (353–361 MiB):
+  a JVM fills its heap before collecting. Grafana peaked at 269 of 320 MiB;
+  since this phase it restarts by itself if it is OOM-killed.
+- **The full demo stack stays under the 3.5 GiB budget**: 3,568 MiB of limits
+  with k6, about 1.9 GiB in use.
+
 ## Planned budget for later phases (not measured yet)
 
 These are planning limits, replaced by measurements as each phase lands.
-Phases 1–7 have landed; their rows point to the measured tables.
+Phases 1–8 have landed; their rows point to the measured tables.
 
 | Profile | Containers | Planned limits |
 |---|---|---|
@@ -471,6 +516,7 @@ Phases 1–7 have landed; their rows point to the measured tables.
 | agent (Phase 5) | measured above | 128 MiB (the agent), paid for by Redpanda's 768 → 576 MiB |
 | eval (Phase 6) | measured above | `core` + `obs` + `chaos` + the MCP server, no agent container: 3,408 MiB, 3,472 with k6 |
 | agent (Phase 7) | measured above | no container: the console and the executor run on the host (about 120 MB there) |
+| polish (Phase 8) | measured above | no container and no limit changed |
 
 Since Phase 5 lowered Redpanda to 576 MiB, the sums of limits are:
 
