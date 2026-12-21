@@ -71,6 +71,16 @@ it("shows a finished action's outcome without decision buttons", async () => {
   expect(screen.queryByLabelText("Your name")).toBeNull();
 });
 
+it("shows the diagnosis's second guess", async () => {
+  const guessed = investigation();
+  if (!guessed.diagnosis) throw new Error("fixture has a diagnosis");
+  guessed.diagnosis.alternative = { service: "payment-service", category: "bad_deploy" };
+  show(incident({ investigations: [guessed] }));
+
+  const term = await screen.findByText("Second guess");
+  expect(term.nextElementSibling?.textContent).toBe("payment-service · bad deploy");
+});
+
 it("shows tool output as text, never as HTML", async () => {
   const hostile = investigation();
   const [call] = hostile.tool_calls;

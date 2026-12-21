@@ -86,7 +86,8 @@ export interface Diagnosis {
   summary: string;
   suggested_action: string;
   needs_human: boolean;
-  alternative: string | null;
+  // A second candidate, never the same as the root cause (agent/src/incident_agent/diagnosis.py).
+  alternative: { service: string; category: string } | null;
   evidence: Evidence[];
   verified_fraction: number;
 }

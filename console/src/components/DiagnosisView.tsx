@@ -33,7 +33,10 @@ export function DiagnosisView({ diagnosis, toolCalls }: Props) {
         {diagnosis.alternative && (
           <>
             <dt>Second guess</dt>
-            <dd>{diagnosis.alternative}</dd>
+            <dd>
+              <strong>{diagnosis.alternative.service}</strong> ·{" "}
+              {humanize(diagnosis.alternative.category)}
+            </dd>
           </>
         )}
         <dt>Needs a human</dt>
