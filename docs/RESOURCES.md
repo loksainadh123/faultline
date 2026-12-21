@@ -399,10 +399,68 @@ What this says:
 - **Replay needs none of this.** Scoring variants on recorded incidents runs
   with no containers.
 
+## Phase 7: `up-agent` with the console and the executor (measured)
+
+Phase 7 adds no container. The console (Vite's dev server) and the executor run
+on the host (ADR 0017). They count against the Mac's 8 GB, not against the
+5 GB Docker VM.
+
+Measured 2026-12-20 on the same laptop. `make up-agent` was running with
+`LLM_PROVIDER=fake`, `make executor` and the console were running with an
+incident page open (polling every 5 s), and k6 sent 2 orders/s for 200 s.
+`docker stats` sampled every container 8 times, 20 s apart.
+
+| Container | `mem_limit` | Measured |
+|---|---|---|
+| payment-service | 448 MiB | 353–361 MiB |
+| order-service | 384 MiB | 275–279 MiB |
+| grafana | 320 MiB | 240–257 MiB |
+| tempo | 256 MiB | 108–190 MiB |
+| redpanda | 576 MiB | 164–177 MiB |
+| otel-collector | 160 MiB | 79–101 MiB |
+| loki | 192 MiB | 73–98 MiB |
+| postgres | 256 MiB | 63–91 MiB |
+| agent | 128 MiB | 64–80 MiB |
+| inventory-service | 128 MiB | 57–72 MiB |
+| notification-service | 96 MiB | 55–70 MiB |
+| prometheus | 256 MiB | 56–68 MiB |
+| mcp-observability | 96 MiB | 55–56 MiB |
+| payment-provider-sim | 96 MiB | 33–35 MiB |
+| load-generator (k6) | 64 MiB | 15–23 MiB |
+| alertmanager | 48 MiB | 15–20 MiB |
+| redis | 64 MiB | 6–8 MiB |
+| **Total** | **3,568 MiB** with k6 | **1,827–1,888 MiB** |
+
+The host processes, by macOS `footprint`. That figure counts compressed memory
+too. Resident size (`ps` RSS) said 4–23 MB, because macOS had 8.2 of its 9 GB
+of swap in use and had compressed most of their pages.
+
+| Process | Footprint |
+|---|---|
+| Vite dev server (`node`) | 53 MB |
+| its `npm run dev` parent | 19 MB |
+| executor (`python`) | 37 MB |
+| its `uv run` parent | 10 MB |
+
+What this says:
+
+- **The containers are where Phase 5 left them:** 1,827–1,888 MiB in use, against
+  3,568 MiB of limits. No container was OOM-killed during the run.
+- **The console and the executor add about 120 MB on the Mac.** Both can be
+  stopped when no one is deciding.
+- **Grafana was OOM-killed once this phase, outside the run above.** It
+  happened while it was serving a page as the console's first Explore link was
+  opened. Grafana had been up for 3 hours. Restarted, it sat at 277 MiB at once,
+  and the same link peaked at 285 MiB without a kill. That is the headroom
+  problem measured in Phases 2–5 (about 45 MiB left at 320 MiB). This phase made
+  no change: raising the limit would put `core` + `obs` + `agent` over the
+  budget, so that has to be proposed and agreed first. Grafana has no restart
+  policy, so it stays down until `make up-obs` or `docker start`.
+
 ## Planned budget for later phases (not measured yet)
 
 These are planning limits, replaced by measurements as each phase lands.
-Phases 1–6 have landed; their rows point to the measured tables.
+Phases 1–7 have landed; their rows point to the measured tables.
 
 | Profile | Containers | Planned limits |
 |---|---|---|
@@ -412,7 +470,7 @@ Phases 1–6 have landed; their rows point to the measured tables.
 | agent (Phase 4) | measured above | 96 MiB (MCP server), and the 96 MiB indexer job while it runs |
 | agent (Phase 5) | measured above | 128 MiB (the agent), paid for by Redpanda's 768 → 576 MiB |
 | eval (Phase 6) | measured above | `core` + `obs` + `chaos` + the MCP server, no agent container: 3,408 MiB, 3,472 with k6 |
-| agent (Phase 7) | the console | not planned yet; Phase 7 proposes it |
+| agent (Phase 7) | measured above | no container: the console and the executor run on the host (about 120 MB there) |
 
 Since Phase 5 lowered Redpanda to 576 MiB, the sums of limits are:
 
