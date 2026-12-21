@@ -153,4 +153,4 @@ volume; to start over, `docker compose --profile core down -v`.
 | 5 | Incident agent: loop, guardrails, providers, evidence verification | done |
 | 6 | Evaluation harness: live + replay, variants V0–V3, `EVALS.md` | done |
 | 7 | Console + human-in-the-loop executor | done |
-| 8 | Security pass, README, demo script; no cloud deploy ([ADR 0018](docs/adr/0018-no-cloud-deploy.md)) | in progress |
+| 8 | Security pass, README, demo script; no cloud deploy ([ADR 0018](docs/adr/0018-no-cloud-deploy.md)) | done |
