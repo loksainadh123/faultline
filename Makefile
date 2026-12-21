@@ -29,7 +29,7 @@ PYTHON_PROJECTS := $(addprefix services/,$(PYTHON_SERVICES)) chaos mcp-observabi
 # Testcontainers reuse keeps test databases/brokers running between test runs.
 MVN_ENV := MAVEN_OPTS="-Xmx512m" TESTCONTAINERS_REUSE_ENABLE=true
 
-.PHONY: help env-check up-core up-obs up-chaos up-agent up-eval index-runbooks load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification test-e2e test-obs test-rules test-alerts test-deploy test-chaos-wiring test-chaos-cli test-mcp test-mcp-live test-agent test-agent-live executor test-remediation-live test-evals eval-live eval-replay eval-index-runbooks eval-smoke eval-report chaos test-chaos deploy fmt lint
+.PHONY: help env-check up-core up-obs up-chaos up-agent up-eval index-runbooks load down logs mem test test-infra test-order test-payment test-provider-sim test-inventory test-notification test-e2e test-obs test-rules test-alerts test-deploy test-chaos-wiring test-chaos-cli test-mcp test-mcp-live test-agent test-agent-live executor test-remediation-live console test-console test-evals eval-live eval-replay eval-index-runbooks eval-smoke eval-report chaos test-chaos deploy fmt lint
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -117,7 +117,7 @@ mem: ## Show memory and CPU per Faultline container, once
 
 # Service suites run one after another, never in parallel: each starts its own
 # Testcontainers, and running them together would not fit in memory.
-test: test-order test-payment test-provider-sim test-inventory test-notification test-chaos-cli test-mcp test-agent test-evals test-rules ## Run every service suite, the chaos CLI's, the MCP server's, the agent's, the eval harness's and the alert rule tests, one after another (no stack needed)
+test: test-order test-payment test-provider-sim test-inventory test-notification test-chaos-cli test-mcp test-agent test-evals test-console test-rules ## Run every service suite, the chaos CLI's, the MCP server's, the agent's, the eval harness's, the console's and the alert rule tests, one after another (no stack needed)
 
 test-order: ## order-service: unit, integration and contract tests
 	cd services/order-service && $(MVN_ENV) ./mvnw -B verify
@@ -162,6 +162,19 @@ executor: env-check | $(FLAGS_DIR) ## Run the actions a human approved in the co
 
 test-remediation-live: env-check ## Propose, approve and execute a flag change end to end; needs LLM_PROVIDER=fake (run `make up-agent` first)
 	./scripts/smoke-remediation.sh
+
+# The incident console (React, Vite) runs on the host like the executor. npm ci runs
+# again only when the lockfile is newer than the last install.
+CONSOLE_DEPS := console/node_modules/.package-lock.json
+
+$(CONSOLE_DEPS): console/package-lock.json
+	cd console && npm ci
+
+console: $(CONSOLE_DEPS) ## Incident console on http://127.0.0.1:5173, proxying to the agent (run `make up-agent` first)
+	cd console && npm run dev
+
+test-console: $(CONSOLE_DEPS) ## Console: Vitest component tests, the API faked (no stack needed)
+	cd console && npm test
 
 test-infra: env-check ## Smoke-test the running core stack (run `make up-core` first)
 	./scripts/smoke-core.sh
@@ -239,9 +252,10 @@ fmt: ## Format code
 	@for s in $(JAVA_SERVICES); do (cd services/$$s && MAVEN_OPTS="-Xmx512m" ./mvnw -B -q spotless:apply) || exit 1; done
 	@for p in $(PYTHON_PROJECTS); do (cd $$p && uv run --locked ruff format . && uv run --locked ruff check --fix .) || exit 1; done
 
-lint: env-check ## Validate Compose and shell scripts, check formatting, ruff and mypy
+lint: env-check $(CONSOLE_DEPS) ## Validate Compose and shell scripts, check formatting, ruff, mypy, ESLint and tsc
 	$(ALL) config --quiet
 	@for f in $(SHELL_SCRIPTS); do bash -n "$$f" || exit 1; done
 	@for s in $(JAVA_SERVICES); do (cd services/$$s && MAVEN_OPTS="-Xmx512m" ./mvnw -B -q spotless:check) || exit 1; done
 	@for p in $(PYTHON_PROJECTS); do (cd $$p && uv run --locked ruff format --check . && uv run --locked ruff check . && uv run --locked mypy src tests) || exit 1; done
+	cd console && npm run lint
 	@echo "lint ok"

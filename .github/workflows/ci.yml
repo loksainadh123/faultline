@@ -27,6 +27,11 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2 # exact: no floating major tags since v8
         with:
           version: "0.13.15"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: console/package-lock.json
       - run: cp .env.example .env
       - run: make lint
 
@@ -128,6 +133,21 @@ jobs:
           version: "0.13.15"
       - run: make test-evals
       - run: make eval-smoke
+
+  # The incident console: Vitest component tests, then a production build, which also
+  # bundles every eval report the evals page shows.
+  console:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: console/package-lock.json
+      - run: make test-console
+      - run: cd console && npm run build
 
   secret-scan:
     runs-on: ubuntu-latest
