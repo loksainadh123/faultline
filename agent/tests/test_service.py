@@ -97,6 +97,39 @@ async def test_an_incident_resolves_with_its_last_alert(store: Store, topology: 
     assert again is not None and again[1] is True
 
 
+async def test_a_stale_incident_does_not_swallow_a_new_firing(
+    store: Store, topology: Topology
+) -> None:
+    # The stack stopped while f1 fired, so its incident never heard it resolved.
+    first = await store.record_alert(
+        alert("f1", "payment-service"), topology, now=NOW, window=WINDOW
+    )
+    assert first is not None
+    stale = first[0]
+    hours_later = NOW + timedelta(hours=3)
+    refired = alert("f1", "payment-service", startsAt="2026-12-15T14:58:00Z")
+    placed = await store.record_alert(refired, topology, now=hours_later, window=WINDOW)
+    assert placed is not None
+    fresh, is_new = placed
+    assert is_new and fresh != stale
+    # Its next notification is a repeat of the new incident, not of the stale one.
+    later = hours_later + timedelta(minutes=1)
+    assert await store.record_alert(refired, topology, now=later, window=WINDOW) == (fresh, False)
+
+    # When it resolves, both firings are over: both incidents close.
+    resolved = alert(
+        "f1",
+        "payment-service",
+        "resolved",
+        startsAt="2026-12-15T14:58:00Z",
+        endsAt="2026-12-15T15:10:00Z",
+    )
+    await store.record_alert(resolved, topology, now=later, window=WINDOW)
+    for incident_id in (stale, fresh):
+        incident = await store.get_incident(incident_id)
+        assert incident is not None and incident["resolved_at"] == later
+
+
 async def test_an_unknown_resolved_alert_is_ignored(store: Store, topology: Topology) -> None:
     resolved = alert("nope", "redis", "resolved")
     assert await store.record_alert(resolved, topology, now=NOW, window=WINDOW) is None

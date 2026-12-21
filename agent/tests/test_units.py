@@ -109,16 +109,41 @@ def test_describes_alerts_for_the_model() -> None:
 # --- grouping ---------------------------------------------------------------
 
 
+FIRED = NOW - timedelta(minutes=2)
+
+
 def incident(*services: str, fingerprints: tuple[str, ...] = (), age_min: int = 1) -> OpenIncident:
     return OpenIncident(
-        uuid4(), frozenset(services), frozenset(fingerprints), NOW - timedelta(minutes=age_min)
+        uuid4(),
+        frozenset(services),
+        dict.fromkeys(fingerprints, FIRED),
+        NOW - timedelta(minutes=age_min),
     )
 
 
 def test_a_known_fingerprint_is_a_repeat(topology: Topology) -> None:
     known = incident("order-service", fingerprints=("f1",), age_min=600)
-    placement = place("order-service", "f1", [known], topology, now=NOW, window=WINDOW)
+    placement = place("order-service", "f1", FIRED, [known], topology, now=NOW, window=WINDOW)
     assert placement == Repeat(known.id)
+    # A late notification of an even earlier firing changes nothing either.
+    earlier = FIRED - timedelta(minutes=5)
+    assert place("order-service", "f1", earlier, [known], topology, now=NOW, window=WINDOW) == (
+        Repeat(known.id)
+    )
+
+
+def test_a_new_firing_of_a_known_alert_is_placed_afresh(topology: Topology) -> None:
+    # The incident never heard that its alert resolved (the stack was stopped).
+    stale = incident("order-service", fingerprints=("f1",), age_min=600)
+    refired = NOW - timedelta(seconds=30)
+    assert place("order-service", "f1", refired, [stale], topology, now=NOW, window=WINDOW) == (
+        New()
+    )
+    # Within the window it rejoins its incident instead.
+    recent = incident("order-service", fingerprints=("f1",), age_min=5)
+    assert place("order-service", "f1", refired, [recent], topology, now=NOW, window=WINDOW) == (
+        Join(recent.id)
+    )
 
 
 def test_a_neighbor_joins_the_most_recent_related_incident(topology: Topology) -> None:
@@ -126,7 +151,7 @@ def test_a_neighbor_joins_the_most_recent_related_incident(topology: Topology) -
     newer = incident("redis", age_min=2)
     unrelated = incident("order-service-db", age_min=1)
     placement = place(
-        "payment-service", "f9", [older, newer, unrelated], topology, now=NOW, window=WINDOW
+        "payment-service", "f9", NOW, [older, newer, unrelated], topology, now=NOW, window=WINDOW
     )
     assert placement == Join(newer.id)
 
@@ -134,7 +159,7 @@ def test_a_neighbor_joins_the_most_recent_related_incident(topology: Topology) -
 def test_an_unrelated_or_stale_incident_is_not_joined(topology: Topology) -> None:
     unrelated = incident("notification-service", age_min=1)
     stale = incident("payment-service", age_min=16)
-    assert place("redis", "f9", [unrelated, stale], topology, now=NOW, window=WINDOW) == New()
+    assert place("redis", "f9", NOW, [unrelated, stale], topology, now=NOW, window=WINDOW) == New()
 
 
 # --- settings ---------------------------------------------------------------

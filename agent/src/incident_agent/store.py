@@ -85,6 +85,7 @@ class Store:
             placement = place(
                 alert.service,
                 alert.fingerprint,
+                alert.starts_at,
                 await _open_incidents(conn),
                 topology,
                 now=now,
@@ -479,13 +480,18 @@ async def _audit(
 
 async def _open_incidents(conn: AsyncConnection[Any]) -> list[OpenIncident]:
     cursor = await conn.execute(
-        "SELECT i.id, i.last_alert_at, array_agg(a.service), array_agg(a.fingerprint)"
-        " FROM incidents i JOIN alerts a ON a.incident_id = i.id"
+        "SELECT i.id, i.last_alert_at, array_agg(a.service), array_agg(a.fingerprint),"
+        " array_agg(a.starts_at) FROM incidents i JOIN alerts a ON a.incident_id = i.id"
         " WHERE i.resolved_at IS NULL GROUP BY i.id"
     )
     return [
-        OpenIncident(incident_id, frozenset(services), frozenset(fingerprints), last_alert_at)
-        for incident_id, last_alert_at, services, fingerprints in await cursor.fetchall()
+        OpenIncident(
+            incident_id,
+            frozenset(services),
+            dict(zip(fingerprints, starts, strict=True)),
+            last_alert_at,
+        )
+        for incident_id, last_alert_at, services, fingerprints, starts in await cursor.fetchall()
     ]
 
 
@@ -497,6 +503,9 @@ async def _upsert_alert(
         " annotations, starts_at, ends_at, received_at, updated_at)"
         " VALUES (%s, %s, %s, %s, 'firing', %s, %s, %s, NULL, %s, %s)"
         " ON CONFLICT (incident_id, fingerprint) DO UPDATE SET status = 'firing',"
+        # A firing that rejoins its incident becomes the one on record, so its later
+        # notifications are repeats; a late notification of an older one changes nothing.
+        " starts_at = GREATEST(alerts.starts_at, EXCLUDED.starts_at),"
         " labels = EXCLUDED.labels, annotations = EXCLUDED.annotations,"
         " ends_at = NULL, updated_at = EXCLUDED.updated_at",
         (
@@ -522,17 +531,19 @@ async def _resolve(
         " AND a.fingerprint = %s RETURNING a.incident_id",
         (alert.ends_at or now, now, alert.fingerprint),
     )
-    row = await cursor.fetchone()
-    if row is None:
+    # Usually one incident; two when a stale incident still holds an earlier firing of
+    # this alert. That firing has ended too, so both are updated.
+    incident_ids: list[UUID] = sorted({row[0] for row in await cursor.fetchall()})
+    if not incident_ids:
         return None
-    incident_id: UUID = row[0]
-    # The incident resolves with its last firing alert.
-    await conn.execute(
-        "UPDATE incidents SET resolved_at = %s WHERE id = %s AND NOT EXISTS"
-        " (SELECT 1 FROM alerts WHERE incident_id = %s AND status = 'firing')",
-        (now, incident_id, incident_id),
-    )
-    return incident_id, False
+    for incident_id in incident_ids:
+        # An incident resolves with its last firing alert.
+        await conn.execute(
+            "UPDATE incidents SET resolved_at = %s WHERE id = %s AND NOT EXISTS"
+            " (SELECT 1 FROM alerts WHERE incident_id = %s AND status = 'firing')",
+            (now, incident_id, incident_id),
+        )
+    return incident_ids[0], False
 
 
 async def _insert_diagnosis(
