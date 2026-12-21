@@ -152,3 +152,15 @@ $$;
 CREATE OR REPLACE TRIGGER audit_log_append_only
     BEFORE UPDATE OR DELETE ON audit_log
     FOR EACH ROW EXECUTE FUNCTION audit_log_append_only();
+
+-- The executor's role (infra/postgres/agent-db.sql) reads actions and records how
+-- they ended, and appends to the audit log; it cannot propose, decide or delete.
+-- Granted here, after the tables exist; the role is absent when the agent runs alone.
+DO $$
+BEGIN
+    IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'executor_svc') THEN
+        GRANT SELECT (id, resolved_at) ON incidents TO executor_svc;
+        GRANT SELECT, UPDATE (status, started_at, finished_at, result) ON actions TO executor_svc;
+        GRANT INSERT ON audit_log TO executor_svc;
+    END IF;
+END $$;
