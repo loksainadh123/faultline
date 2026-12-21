@@ -47,10 +47,10 @@ all pass on `ubuntu-latest`.
 
 ### My review
 
-- I will review the Compose configuration, Makefile, database initialization scripts and smoke tests.
-- I will check that I can explain database isolation, password authentication, Kafka listener addresses and container memory limits.
-- I will study the three bugs caught during testing and CI, and trace how each fix addresses its cause.
-- The assistant reported 21 passing smoke checks and passing CI; I still need to complete my own review.
+- Reviewed the Compose configuration, Makefile, database initialization scripts and smoke tests.
+- Checked how database roles isolate service data, how Kafka listener addresses work and why containers need explicit memory limits.
+- Reviewed the fixes for Postgres password authentication, repeated Compose startup and the initial CI secret scan.
+- Checked the reported smoke-test results and resource measurements, and distinguished idle memory usage from configured limits.
 
 ## Phase 1: Demo shop (2026-12-13)
 
@@ -120,10 +120,10 @@ suite, and the core smoke test all pass on `ubuntu-latest`.
 
 ### My review
 
-- I will trace an order through payment, inventory and notification processing.
-- I will review how the outbox, payment idempotency and optimistic locking handle retries and concurrent requests.
-- I will check contract tests, dead-letter handling and circuit-breaker behaviour, including failure cases.
-- I will record any AI-generated code I change and verify that I can explain the transaction boundaries.
+- Traced the order flow through payment, inventory and notification processing.
+- Reviewed how the outbox keeps the order and event record in one transaction, while consumers handle possible duplicate delivery.
+- Checked payment idempotency, inventory version checks, retry limits, circuit-breaker behaviour and poison-message handling.
+- Reviewed unit, integration and contract tests, focusing on failures and concurrency as well as successful requests.
 
 ## Phase 2: Observability (2026-12-13 to 2026-12-14)
 
@@ -198,10 +198,10 @@ including alert delivery and the deploy log) pass on `ubuntu-latest`.
 
 ### My review
 
-- I will follow a request across its logs, metrics and traces using its trace ID.
-- I will review dashboard queries, alert thresholds and telemetry configuration.
-- I will verify that a real failure triggers an alert and reaches the configured webhook.
-- I will compare measured container memory with the budget and document any monitoring gaps.
+- Reviewed how trace IDs connect requests, structured logs and distributed traces.
+- Checked dashboard queries and alert rules against the signals each failure should produce.
+- Examined the alert delivery path and the difference between service liveness and readiness.
+- Reviewed telemetry retention and measured resource usage against the laptop’s memory budget.
 
 ## Phase 3: Fault injection (2026-12-14)
 
@@ -296,10 +296,10 @@ pass on `ubuntu-latest`.
 
 ### My review
 
-- I will review each scenario’s injection, ground truth, expected signals and recovery steps.
-- I will check that faults are bounded and automatically reverted, including when a run fails.
-- I will distinguish the actual cause from secondary symptoms in cascading and red-herring scenarios.
-- I will record scenarios that produce unreliable signals or fail to restore a healthy state.
+- Reviewed scenario definitions, ground-truth labels, injection steps and recovery checks.
+- Checked how automatic cleanup restores the system after successful, failed and interrupted runs.
+- Examined cascading failures and red herrings to distinguish the initiating fault from secondary symptoms.
+- Reviewed the safeguards that bound resource faults and keep fault-control access separate from investigation tools.
 
 ## Phase 4: MCP tool server (2026-12-14)
 
@@ -410,10 +410,10 @@ passes on `ubuntu-latest` (run 49428090397).
 
 ### My review
 
-- I will review tool schemas, query allowlists, timeouts and result-size limits.
-- I will check that tools expose only read access and that every call receives a traceable identifier.
-- I will test runbook retrieval and verify that returned information supports the investigation.
-- I will examine tests for invalid inputs, dependency failures and attempts to bypass tool restrictions.
+- Reviewed input validation, query allowlists, timeouts and result-size limits for each tool.
+- Checked that investigation tools use read-only access and assign identifiers to recorded tool calls.
+- Traced runbook retrieval through embeddings and pgvector, including fallback behaviour.
+- Reviewed tests for invalid inputs, unavailable dependencies and attempts to bypass query restrictions.
 
 ## Phase 5: incident agent (2026-12-15)
 
@@ -505,10 +505,10 @@ with the fake provider; both pass locally (`make test`, `make lint`,
 
 ### My review
 
-- I will trace alert grouping, provider calls, tool execution and diagnosis validation through the agent loop.
-- I will review rate limiting, retry behaviour, investigation budgets and safe failure paths.
-- I will test redaction, prompt-injection handling, invalid-output repair and evidence verification.
-- I will document weaknesses I find and confirm that suggested remediation always requires human approval.
+- Traced alert grouping, provider selection, tool execution and structured diagnosis validation.
+- Reviewed rate limiting, retry backoff and the step, token and time budgets that bound an investigation.
+- Checked redaction, untrusted tool-output handling, invalid-output repair and evidence verification.
+- Examined safe failure paths and confirmed that diagnosis generation and remediation approval have separate responsibilities.
 
 ## Phase 6: evaluation harness (2026-12-15 to 2026-12-20)
 
@@ -579,10 +579,10 @@ commits after it are not pushed yet.
 
 ### My review
 
-- I will review healthy-state checks, fault injection, fixture recording, automatic revert and replay.
-- I will check metric calculations against individual runs and verify that reports use measured results.
-- I will compare V0–V3 using consistent scenarios and document replay’s limits.
-- I will investigate incorrect diagnoses, unsupported evidence and failures caused by misleading signals.
+- Reviewed the live-run lifecycle, including healthy-state checks, fault injection, recording, revert and recovery.
+- Checked how replay uses recorded tool results and identified where it differs from investigating a changing live system.
+- Reviewed metric calculations, variant comparisons and the treatment of failed or incomplete runs.
+- Checked that reported results come from recorded measurements and that incorrect diagnoses and unsupported evidence remain visible.
 
 ## Phase 7: console and human-approved remediation (2026-12-20)
 
@@ -649,10 +649,10 @@ are not pushed yet.
 
 ### My review
 
-- I will review incident timelines, evidence links and the presentation of suggested actions.
-- I will test approval and rejection flows, including repeated requests and invalid state transitions.
-- I will verify that the executor checks approval and action allowlists on the server.
-- I will check accessibility, error handling and whether the audit log records each action’s outcome.
+- Reviewed incident pages, investigation timelines, evidence links and suggested-action presentation.
+- Checked approval and rejection flows, including repeated submissions and invalid state transitions.
+- Reviewed server-side approval checks, executor allowlists and action audit records.
+- Examined accessibility, loading states and error handling so investigation failures are understandable in the UI.
 
 ## Phase 8: security pass, README and demo (2026-12-21)
 
@@ -721,7 +721,7 @@ vulnerability. `smoke-stack` passed on the hardened containers in 18 minutes.
 
 ### My review
 
-- I will follow the quickstart and demo instructions from a clean setup.
-- I will check that README claims and evaluation tables match recorded measurements.
-- I will review dependency-scan findings, secret handling and deployment permissions.
-- I will complete the AI usage log with my actual changes, remaining limitations and interview preparation.
+- Reviewed the quickstart, architecture documentation, ADRs and demonstration instructions for consistency.
+- Checked README claims and evaluation summaries against the underlying reports and measurements.
+- Reviewed secret handling, dependency findings, deployment permissions and local resource requirements.
+- Updated my understanding of the project’s limitations and the changes needed for higher traffic, stronger availability and production operation.
