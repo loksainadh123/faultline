@@ -50,6 +50,23 @@ async def test_groups_alerts_into_incidents(store: Store, topology: Topology) ->
     assert incident["status"] == "pending" and incident["investigations"] == []
 
 
+async def test_the_list_shows_the_most_severe_alert(store: Store, topology: Topology) -> None:
+    def labelled(fingerprint: str, service: str, severity: str) -> Alert:
+        labels = {"alertname": "HighLatency", "job": service, "severity": severity}
+        return alert(fingerprint, service, labels=labels)
+
+    for a in (labelled("f1", "payment-service", "warning"), labelled("f2", "redis", "critical")):
+        await store.record_alert(a, topology, now=NOW, window=WINDOW)
+    await store.record_alert(
+        labelled("f3", "order-service-db", "warning"), topology, now=NOW, window=WINDOW
+    )
+    listed = await store.list_incidents(10)
+    assert sorted((i["services"][0], i["severity"]) for i in listed) == [
+        ("order-service-db", "warning"),
+        ("payment-service", "critical"),
+    ]
+
+
 async def test_an_incident_resolves_with_its_last_alert(store: Store, topology: Topology) -> None:
     placed = await store.record_alert(
         alert("f1", "payment-service"), topology, now=NOW, window=WINDOW

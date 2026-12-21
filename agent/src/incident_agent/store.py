@@ -391,6 +391,10 @@ class Store:
             await cur.execute(
                 "SELECT i.id, i.title, i.status, i.created_at, i.resolved_at,"
                 " array_agg(DISTINCT a.service ORDER BY a.service) AS services,"
+                # The most severe alert decides; a label outside our scale sorts last.
+                " (array_agg(a.labels->>'severity' ORDER BY"
+                "   array_position(ARRAY['critical', 'warning', 'info'], a.labels->>'severity')"
+                "  ))[1] AS severity,"
                 " d.root_cause_service, d.category, d.confidence,"
                 " (SELECT count(*) FROM actions WHERE incident_id = i.id"
                 "   AND status = 'proposed') AS proposed_actions"
