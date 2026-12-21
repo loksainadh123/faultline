@@ -23,3 +23,4 @@ supersedes it.
 | [0015](0015-compute-runbook-search-in-replay.md) | Replay works out runbook searches from an index snapshot | Accepted |
 | [0016](0016-fix-the-loop-not-the-prompt.md) | After the baseline, fix the loop's mechanics, not the prompt | Accepted |
 | [0017](0017-human-approved-remediation.md) | Remediation: code proposes, a human approves, a host executor runs it | Accepted |
+| [0018](0018-no-cloud-deploy.md) | No cloud deploy: Faultline stays a local stack | Accepted |
