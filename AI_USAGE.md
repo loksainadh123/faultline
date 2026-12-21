@@ -637,3 +637,71 @@ are not pushed yet.
 
 _To fill in: which files I read line by line, what I questioned or changed,
 anything I didn't understand at first and how I resolved it._
+
+## Phase 8: security pass, README and demo (2026-12-21)
+
+### AI's account
+
+**What the AI did:** proposed Phase 8 in four slices:
+- 8a: security pass;
+- 8b: README and demo;
+- 8c: no deploy, recorded in an ADR;
+- 8d: close.
+
+It wrote:
+- `make audit` and `scripts/maven-sbom.py`, and the CI `audit` job;
+- the lz4-java and snappy-java pins;
+- the `x-hardened` Compose anchor, the Temurin bump and Grafana's restart
+  policy;
+- the action pins;
+- `docs/SECURITY.md`, `make up` and `make eval`, the README rewrite,
+  `docs/DEMO.md`, ADR 0018 and these notes.
+
+It ran the CI smoke sequence on the hardened stack and scanned the built
+images. It rehearsed the demo once with Gemini, approving the proposed action
+in the console itself, then measured memory again.
+
+**What I decided:**
+- approved the plan;
+- approved OSV-Scanner (Docker image) as a new tool;
+- chose no cloud deploy;
+- Grafana gets a restart policy, not a higher limit;
+- Explore stays behind the Grafana sign-in;
+- the executor is restarted by hand if Postgres drops it.
+
+**Bugs found in AI-generated code or setup during this phase:**
+
+1. **The console crashed on any diagnosis with a second guess (8b).** It typed
+   `alternative` as a string; the agent sends `{service, category}`. Found in
+   the demo rehearsal, not by the 19 console tests, whose fixture had no
+   second guess. Fixed with a test that has one.
+2. **The first dependency scan missed most Java jars (8a).** OSV resolved 17
+   of 113 from the pom. The SBOM step fixed it, and an image scan confirmed
+   it.
+3. **One OSV run with both `-r` and `-L` failed (8a).** It is now two runs.
+4. **A first draft of `make audit-images` deleted a scratch file with `rm`,
+   which the session's safety check blocks.** The target was dropped rather
+   than worked around.
+5. **The README draft had wrong figures, caught before commit (8b):**
+   - memory converted to GiB wrongly (1.83–1.89 instead of 1.78–1.84);
+   - "about 400" model calls for `make eval`, which was a guess;
+   - 857 calls, which counted repairs twice.
+
+   The README now gives the measured MiB and 805 calls, counted from the last
+   full replay report.
+
+**Unsupported claims caught before they were committed:**
+- The demo script first said `chaos revert` prints "nothing active". The code
+  prints only `reverted`, so the script now says that.
+- The ADR's statement about the other clouds' free VMs (about 1 GB) and
+  Oracle's card check comes from the providers' general free-tier terms. It
+  was not checked against their pages this session.
+
+**Verified in CI (GitHub Actions):** not yet. Phase 8 is committed but not
+pushed. The new `audit` job and the pinned actions run for the first time on
+the next push.
+
+### My review
+
+_To fill in: which files I read line by line, what I questioned or changed,
+anything I didn't understand at first and how I resolved it._
