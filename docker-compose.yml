@@ -31,6 +31,13 @@ x-logging: &logging
     max-size: 20m
     max-file: "5"
 
+# For the containers that run our own code: they run as a non-root user (the test-only
+# alert receiver aside) on ports above 1024, so they need no Linux capability, and
+# no-new-privileges stops any setuid binary in the image from raising them again.
+x-hardened: &hardened
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
 services:
   postgres:
     # Official Postgres 17 image with the pgvector extension preinstalled.
@@ -165,6 +172,7 @@ services:
 
   # ---------------------------------------------------------------- demo shop
   order-service:
+    <<: *hardened
     build: ./services/order-service
     image: faultline/order-service:dev
     profiles: [core]
@@ -200,6 +208,7 @@ services:
     stop_grace_period: 30s
 
   payment-service:
+    <<: *hardened
     build: ./services/payment-service
     image: faultline/payment-service:dev
     profiles: [core]
@@ -242,6 +251,7 @@ services:
   # Stands in for an external card processor. Its failure modes are tunable at
   # runtime (PUT /config), which the fault injector uses in Phase 3.
   payment-provider-sim:
+    <<: *hardened
     build: ./services/payment-provider-sim
     image: faultline/payment-provider-sim:dev
     profiles: [core]
@@ -262,6 +272,7 @@ services:
       retries: 10
 
   inventory-service:
+    <<: *hardened
     build: ./services/inventory-service
     image: faultline/inventory-service:dev
     profiles: [core]
@@ -293,6 +304,7 @@ services:
     stop_grace_period: 30s
 
   notification-service:
+    <<: *hardened
     build: ./services/notification-service
     image: faultline/notification-service:dev
     profiles: [core]
@@ -326,6 +338,7 @@ services:
   # only; its own profile keeps it out of every other command. The test stops the
   # real agent while it runs, so only one container answers as `agent`.
   alert-receiver:
+    <<: *hardened
     image: python:3.12.16-slim
     profiles: [alert-test]
     mem_limit: 48m
@@ -487,6 +500,7 @@ services:
   # Read-only MCP tools over the observability stack, for the incident agent
   # (ADR 0009). `make up-agent` starts it on top of the obs stack.
   mcp-observability:
+    <<: *hardened
     build: ./mcp-observability
     image: faultline/mcp-observability:dev
     profiles: [agent]
@@ -536,6 +550,7 @@ services:
   # Remediation is never automatic: it only proposes, and the executor (a host
   # process, `make executor`) runs what a human approved.
   agent:
+    <<: *hardened
     build: ./agent
     image: faultline/agent:dev
     profiles: [agent]
@@ -576,6 +591,7 @@ services:
   # One-shot job (make index-runbooks): embeds runbooks/*.md into runbook_chunks for
   # search_runbooks, then exits. Same image as mcp-observability, another entry point.
   runbook-indexer:
+    <<: *hardened
     build: ./mcp-observability
     image: faultline/mcp-observability:dev
     profiles: [agent]
