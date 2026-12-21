@@ -13,8 +13,11 @@ agent against the known root cause of every injected fault, live and in replay.
 Everything runs locally with Docker Compose on an 8 GB laptop, and the default
 model is Gemini's free tier.
 
-> **Demo:** _GIF placeholder. The 2-minute walkthrough it will show is scripted in
-> [`docs/DEMO.md`](docs/DEMO.md)._
+![Faultline live demo: bad deploy, investigation, evidence verification, human-approved fix and recovery](docs/assets/demo.gif)
+
+[Two-minute demo script and recording notes](docs/DEMO.md). Live browser capture;
+waiting periods are cut. The model’s incorrect first category and reduced
+confidence are shown as recorded.
 
 ## Results
 

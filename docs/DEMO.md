@@ -134,3 +134,31 @@ stack.
 - **The model's suggestion shows `\n`.** The model wrote escaped newlines into
   its free-text suggestion. The console shows model text exactly as written,
   and that text is advice only; it never runs.
+
+
+## Recorded GIF (2026-12-21)
+
+[`assets/demo.gif`](assets/demo.gif) is a 120-second live browser capture,
+sampled at 2 frames/s and exported at 1120 × 788. Waiting periods and failed
+browser shots are cut; captions describe the observed run. It uses the real
+Gemini provider, not scripted model responses or mocked API results.
+
+The incident is `732e3515-707b-48b8-ad0a-33eb8076515e`. The investigation took
+90.361 seconds and recorded 10 tool calls. As in the rehearsal, it identified
+payment-service but chose `poison_message`, with `bad_deploy` as its second
+guess. This time one of three quotes verified, reducing confidence from 100%
+to 33%. These are recording details, not additional evaluation scores.
+
+The project owner explicitly approved turning off `new_receipt_format` in
+chat. That decision was entered in the console as `sainadh`, with the note
+“Approved by project owner for the demo.” The action succeeded at
+18:50:32 UTC, and the audit records proposed, approved, started and succeeded.
+The final dashboard shot shows payment-service's backlog returning to zero;
+ConsumerLagGrowing and HighErrorRate also resolved. The run does not claim
+that every alert resolved: HighLatencyP99 and the historical DLQGrowth window
+were still firing at the final check.
+
+The verified log result was truncated and had no Explore link. The GIF shows
+another recorded log query in Grafana Explore after the audit shot, and labels
+that distinction. Grafana restarted during capture; failed shots were excluded.
+The GIF is silent and uses captions instead of the script's spoken narration.

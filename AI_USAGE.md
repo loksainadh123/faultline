@@ -725,3 +725,29 @@ vulnerability. `smoke-stack` passed on the hardened containers in 18 minutes.
 - Checked README claims and evaluation summaries against the underlying reports and measurements.
 - Reviewed secret handling, dependency findings, deployment permissions and local resource requirements.
 - Updated my understanding of the project’s limitations and the changes needed for higher traffic, stronger availability and production operation.
+
+
+## Demo GIF completion — 2026-12-21
+
+Codex followed `docs/DEMO.md`, started the local stack and low-rate load,
+injected `bad-deploy-npe`, and captured the real console and Grafana pages.
+The owner approved Gemini data transfers and installation of FFmpeg and a
+temporary Playwright recording tool; neither recording tool was added as a
+project dependency. Browser frames were sampled at 2 fps, edited to remove
+waits and failed shots, and converted to the README GIF.
+
+The owner separately approved the concrete flag-removal proposal before Codex
+entered that decision in the console. The executor succeeded and Kafka lag
+returned to zero. The GIF preserves the wrong first category and confidence
+reduction to 33%; no diagnosis or evaluation figures were fabricated. A
+truncated log result lacked an Explore link, so another recorded query is
+shown and explicitly labelled. Grafana restarted during capture.
+
+Validation: checked the actual action audit, recovery metrics, GIF dimensions,
+frame count and duration, and the README's local image link. Application code
+was unchanged; the application test suites were not rerun for this media and
+documentation update.
+
+### My review
+
+_To fill in after watching the GIF and reviewing the recording notes._
