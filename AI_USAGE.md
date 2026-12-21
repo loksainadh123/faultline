@@ -569,3 +569,71 @@ commits after it are not pushed yet.
 
 _To fill in: which files I read line by line, what I questioned or changed,
 anything I didn't understand at first and how I resolved it._
+
+## Phase 7: console and human-approved remediation (2026-12-20)
+
+### AI's account
+
+**What the AI did:** proposed Phase 7 in four slices:
+- 7a: proposals from a diagnosis, the approval queue, the audit log;
+- 7b: the `executor_svc` role and the host-side executor;
+- 7c: the React console;
+- 7d: Grafana deep links, ADR 0017, docs.
+
+It wrote `remediation.py`, the queue and audit tables, the decisions API, the
+executor and its role, the console (19 Vitest tests), the live check
+`smoke-remediation.sh`, ADR 0017 and these notes. It measured memory with the
+console and the executor running. In the browser, it approved a proposal in
+the console and let the executor run it.
+
+**What I decided:**
+- approved the plan: code proposes, not the model; the executor on the host;
+  no login, with header and Host checks; scale consumer deferred;
+- approved the console's dependencies (React, Vite, Vitest, ESLint and their
+  plugins);
+- approved each push.
+
+**Bugs found in AI-generated code or setup during this phase:**
+
+1. **The reason text listed more flags than the action held (7a).** Past the
+   16-flag cap, the reason named every flag. The cap is now applied first.
+2. **The executor's grants were skipped in tests (7b).** The schema was applied
+   before the role existed, and the grants apply only if it does. The role
+   fixture now runs first.
+3. **The live check exited 143 after passing (7b).** Its cleanup waited on the
+   executor it had killed. The trap now ignores that status.
+4. **A test patched `time.sleep` for the whole process (7b).** `main()` now
+   takes the sleep function as a parameter.
+5. **The evals page would have crashed with no reports (7c).** An
+   `undefined === undefined` comparison passed. TypeScript flagged it.
+6. **The incident list had no severity (7c)**, which the spec asks for.
+7. **The console said "Unverified evidence" where EVALS.md says
+   "Hallucinated evidence" (7c).** The console now uses the EVALS.md term.
+8. **Lint and type errors:** exception names (ruff N818), a long line, a
+   mypy list-variance error, non-null assertions, and `process` in the Vite
+   config.
+
+**Unsupported claims caught before they were committed:**
+- The first host memory figures came from `ps` RSS: 4–23 MB. macOS had
+  compressed most of the pages under swap pressure. `footprint` gives
+  47–72 MB, and those figures went in.
+- Grafana's OOM kill could have been blamed on the Explore links. A second try
+  with sampling showed a peak of 285 MiB, no kill, and no query run (anonymous
+  viewers are redirected). The notes describe it as thin headroom, not as
+  Explore's cost.
+- The Grafana links are checked for their URL, not for Explore running the
+  query after a sign-in. The notes say so.
+
+**Verified in CI (GitHub Actions):** the 7b push (`ef8f122`) failed in
+`smoke-stack`. The new remediation check passed there, but the later chaos step
+`provider-errors` found no healthy baseline in 300 s (inventory-service p99
+latency still high after `redis-down`). The 7c push (`39d0ce0`, run
+50723727193) passed every job, including the new console job and the same
+chaos step, with no change to the chaos path in between. So the failure was a
+slow recovery on the CI runner, not a bug; it can happen again. The 7d commits
+are not pushed yet.
+
+### My review
+
+_To fill in: which files I read line by line, what I questioned or changed,
+anything I didn't understand at first and how I resolved it._
