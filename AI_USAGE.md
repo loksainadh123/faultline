@@ -761,3 +761,16 @@ documentation update.
 - I approved disabling new_receipt_format before the decision was entered in the console. The recording shows the approval, executor result and audit trail as separate steps.
 - The verified log output is truncated, so its Explore link is unavailable; the recording explicitly labels the alternative Grafana query rather than presenting it as the same evidence.
 - Captions explain the cuts and make the silent recording understandable. Dense tool output and audit details are easier to read with the GIF opened at full size; the investigation also visibly reaches its step budget and repairs its answer once.
+
+## Before going public: commit emails rewritten (2026-12-23)
+
+Before the repository was made public, Claude Code found that every commit
+carried the owner's personal email as author and committer. At the owner's
+request it rewrote all 167 commits with `git filter-branch --env-filter` to
+use the owner's GitHub noreply address, after saving a full `git bundle`
+backup outside the repository. It then compared the old and new histories
+(tree, author name, dates and message of every commit) and found them
+byte-identical apart from the email. Because every commit ID changed and
+earlier files cite old IDs, it added `docs/COMMIT_IDS.md`, mapping each old ID
+to its new one, instead of editing recorded eval data. The rewritten `main`
+was force-pushed, and the repository was then made public.
